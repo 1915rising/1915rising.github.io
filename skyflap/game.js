@@ -42,6 +42,11 @@
 
   var BEST_KEY = "skyflap-best";
 
+  var COIN_R = 10;          // coin radius / pickup reach
+  var COIN_POINTS = 1;      // each coin is +1 point
+  var NEAR_MISS_PX = 14;    // clearance at/below this counts as a near miss
+  var NEAR_MISS_POINTS = 1; // near-miss bonus
+
   // ------------------------------------------------------------------
   // Canvas + HUD elements
   // ------------------------------------------------------------------
@@ -49,6 +54,7 @@
   var ctx = canvas.getContext("2d");
   var scoreEl = document.getElementById("score");
   var bestEl = document.getElementById("best");
+  var coinsEl = document.getElementById("coins");
 
   // Cached gradients (created once, reused every frame).
   var SKY_GRADIENT = ctx.createLinearGradient(0, 0, 0, H);
@@ -92,7 +98,11 @@
     birdY: SKY_H / 2,
     birdVy: 0,
     tilt: 0,              // nose angle for drawing, radians
-    gates: [],            // { x, gapCenter, scored }
+    gates: [],            // { x, gapCenter, gap, scored, nearMiss, midChecked }
+    coins: [],            // { x, y } gold coins floating between gates
+    coinCount: 0,         // coins collected this run
+    flashText: "",        // e.g. "CLOSE! +1" near-miss flash
+    flashUntil: -1,       // S.time when the flash text fades
     spawnIn: 0,           // seconds until the next gate spawns
     score: 0,
     best: loadBest(),
@@ -134,6 +144,10 @@
     S.birdVy = 0;
     S.tilt = 0;
     S.gates = [];
+    S.coins = [];
+    S.coinCount = 0;
+    S.flashText = "";
+    S.flashUntil = -1;
     birdTrail = [];
     S.spawnIn = 0.6;      // first gate arrives quickly
     S.score = 0;
@@ -188,7 +202,9 @@
     var gap = gateGap(); // this gate keeps the gap it was spawned with
     var half = gap / 2;
     var center = margin + half + Math.random() * (SKY_H - 2 * margin - gap);
-    S.gates.push({ x: W + 10, gapCenter: center, gap: gap, scored: false });
+    S.gates.push({ x: W + 10, gapCenter: center, gap: gap, scored: false, nearMiss: false, midChecked: false });
+    // One coin between this gate and the next, on this gate's flight line.
+    S.coins.push({ x: W + 10 + GATE_W + 85, y: center });
   }
 
   function update(dt) {
@@ -217,13 +233,48 @@
     }
     for (var i = S.gates.length - 1; i >= 0; i--) {
       var g = S.gates[i];
+      var prevMidX = g.x + GATE_W / 2;
       g.x -= gateSpeed() * dt;
+      // Near-miss check: the moment the gate's middle crosses the bird,
+      // measure the bird's clearance to the nearer gap edge.
+      if (!g.midChecked && prevMidX >= BIRD_X && g.x + GATE_W / 2 < BIRD_X) {
+        g.midChecked = true;
+        var gapTopEdge = g.gapCenter - g.gap / 2;
+        var gapBottomEdge = g.gapCenter + g.gap / 2;
+        var clearance = Math.min(
+          (S.birdY - BIRD_R) - gapTopEdge,
+          gapBottomEdge - (S.birdY + BIRD_R)
+        );
+        if (clearance >= 0 && clearance <= NEAR_MISS_PX) g.nearMiss = true;
+      }
       if (!g.scored && g.x + GATE_W < BIRD_X - BIRD_R) {
         g.scored = true;
         S.score += 1;
         popScore();
+        if (g.nearMiss) {
+          S.score += NEAR_MISS_POINTS;
+          S.flashText = "CLOSE! +" + NEAR_MISS_POINTS;
+          S.flashUntil = S.time + 0.9;
+          popScore();
+        }
       }
       if (g.x + GATE_W < 0) S.gates.splice(i, 1);
+    }
+
+    // Coins: scroll with the gates, collect on contact with the bird.
+    for (var ci = S.coins.length - 1; ci >= 0; ci--) {
+      var coin = S.coins[ci];
+      coin.x -= gateSpeed() * dt;
+      var cdx = coin.x - BIRD_X;
+      var cdy = coin.y - S.birdY;
+      if (cdx * cdx + cdy * cdy <= (BIRD_R + COIN_R) * (BIRD_R + COIN_R)) {
+        S.coins.splice(ci, 1);
+        S.coinCount += 1;
+        S.score += COIN_POINTS;
+        popScore();
+        continue;
+      }
+      if (coin.x + COIN_R < 0) S.coins.splice(ci, 1);
     }
 
     if (hitsSomething()) gameOver();
@@ -321,6 +372,7 @@
     drawScenery();
 
     drawGates();
+    drawCoins();
     drawGround();
     drawTrail();
     drawBird();
@@ -353,9 +405,44 @@
       ctx.fillText("Press P or Esc to resume", W / 2, SKY_H / 2 + 24);
     }
 
+    // Near-miss flash text.
+    if (S.flashText && S.time < S.flashUntil) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, (S.flashUntil - S.time) / 0.35));
+      ctx.fillStyle = "#ffe082";
+      ctx.font = "700 30px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(S.flashText, W / 2, 72);
+      ctx.restore();
+    }
+
     // Keep the HTML score readout in sync.
     scoreEl.textContent = String(S.score);
     bestEl.textContent = String(S.best);
+    if (coinsEl) coinsEl.textContent = String(S.coinCount);
+  }
+
+  function drawCoins() {
+    for (var i = 0; i < S.coins.length; i++) {
+      var coin = S.coins[i];
+      var bob = Math.sin(S.time * 3 + coin.x * 0.05) * 2;
+      ctx.save();
+      ctx.shadowColor = "rgba(255,213,79,0.85)";
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = "#ffd54f";
+      ctx.beginPath();
+      ctx.arc(coin.x, coin.y + bob, COIN_R, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = "#e6a817";
+      ctx.beginPath();
+      ctx.arc(coin.x, coin.y + bob, COIN_R - 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.beginPath();
+      ctx.arc(coin.x - 3, coin.y + bob - 3, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   function drawGates() {

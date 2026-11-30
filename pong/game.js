@@ -57,12 +57,12 @@ const ctx = canvas.getContext('2d');
 // ---------------------------------------------------------------------------
 
 function makePaddle(x) {
-  return { x: x, y: HEIGHT / 2, width: PADDLE_WIDTH, height: PADDLE_HEIGHT };
+  return { x: x, y: HEIGHT / 2, vy: 0, width: PADDLE_WIDTH, height: PADDLE_HEIGHT };
 }
 
 const leftPaddle = makePaddle(PADDLE_MARGIN);
 const rightPaddle = makePaddle(WIDTH - PADDLE_MARGIN - PADDLE_WIDTH);
-const ball = { x: WIDTH / 2, y: HEIGHT / 2, vx: 0, vy: 0, speed: BALL_START_SPEED };
+const ball = { x: WIDTH / 2, y: HEIGHT / 2, vx: 0, vy: 0, speed: BALL_START_SPEED, spin: 0 };
 
 const ballTrail = []; // visual only: recent ball positions for a glow trail
 const state = {
@@ -224,6 +224,7 @@ function beginServe() {
   ball.y = HEIGHT / 2;
   ball.vx = 0;
   ball.vy = 0;
+  ball.spin = 0; // spin and the speed ramp both reset on every point/serve
   ball.speed = BALL_START_SPEED;
   state.serveTimer = SERVE_DELAY;
   state.phase = 'serve';
@@ -292,11 +293,18 @@ function moveAiPaddle(dt) {
 }
 
 function updatePaddles(dt) {
+  const leftBefore = leftPaddle.y;
+  const rightBefore = rightPaddle.y;
   moveHumanPaddle(leftPaddle, 'w', 's', dt);
   if (state.mode === '2p') {
     moveHumanPaddle(rightPaddle, 'ArrowUp', 'ArrowDown', dt);
   } else {
     moveAiPaddle(dt);
+  }
+  // Remember each paddle's velocity this frame: a moving paddle adds spin.
+  if (dt > 0) {
+    leftPaddle.vy = (leftPaddle.y - leftBefore) / dt;
+    rightPaddle.vy = (rightPaddle.y - rightBefore) / dt;
   }
 }
 
@@ -306,9 +314,14 @@ function bounceOffPaddle(paddle, direction) {
   const relative = (ball.y - paddle.y) / (paddle.height / 2);
   const clamped = Math.max(-1, Math.min(1, relative));
   const angle = clamped * MAX_BOUNCE_ANGLE;
+  // Speed ramp: every paddle hit makes the rally a little faster.
   ball.speed = Math.min(ball.speed * BALL_SPEED_UP, BALL_MAX_SPEED);
   ball.vx = Math.cos(angle) * ball.speed * direction;
   ball.vy = Math.sin(angle) * ball.speed;
+  // Spin: a moving paddle and/or an edge hit curves the ball in flight.
+  // clamped is -1..1 (edge hits spin hardest); paddle.vy is px/sec.
+  ball.spin = clamped * 1.6 + (paddle.vy || 0) * 0.0035;
+  ball.spin = Math.max(-3, Math.min(3, ball.spin));
   // Park the ball just outside the paddle so it cannot stick inside it.
   ball.x = direction > 0
     ? paddle.x + paddle.width + BALL_RADIUS
@@ -316,18 +329,27 @@ function bounceOffPaddle(paddle, direction) {
 }
 
 function updateBall(dt) {
+  // Spin curves the trajectory: it keeps bending vy while the ball flies,
+  // and slowly bleeds off so a rally doesn't spiral forever.
+  if (ball.spin) {
+    ball.vy += ball.spin * 300 * dt;
+    ball.spin *= Math.max(0, 1 - 0.55 * dt);
+    if (Math.abs(ball.spin) < 0.02) ball.spin = 0;
+  }
   ball.x += ball.vx * dt;
   ball.y += ball.vy * dt;
   ballTrail.push({ x: ball.x, y: ball.y });
   if (ballTrail.length > 16) ballTrail.shift();
 
-  // Top and bottom walls.
+  // Top and bottom walls (a wall bounce also kills most of the spin).
   if (ball.y < BALL_RADIUS) {
     ball.y = BALL_RADIUS;
     ball.vy = Math.abs(ball.vy);
+    ball.spin *= 0.4;
   } else if (ball.y > HEIGHT - BALL_RADIUS) {
     ball.y = HEIGHT - BALL_RADIUS;
     ball.vy = -Math.abs(ball.vy);
+    ball.spin *= 0.4;
   }
 
   // Paddle collisions — only when the ball is moving toward that paddle.
@@ -442,6 +464,15 @@ function render() {
   drawText(String(state.rightScore), WIDTH / 2 + 60, 48, COLOR_TEXT);
   ctx.restore();
 
+  // Rally indicator: current speed ramp, plus spin while the ball curves.
+  if (state.phase === 'play') {
+    let rallyText = 'SPEED x' + (ball.speed / BALL_START_SPEED).toFixed(2);
+    if (Math.abs(ball.spin || 0) >= 0.25) {
+      rallyText += ' · SPIN ' + (ball.spin > 0 ? '+' : '-') ;
+    }
+    drawText(rallyText, WIDTH / 2, 82, 13, COLOR_DIM);
+  }
+
   // Ball trail (fading ghosts, only mid-rally).
   if (state.phase === 'play') {
     for (let ti = 0; ti < ballTrail.length; ti++) {
@@ -540,7 +571,7 @@ root.PongGame = {
   restart: restart,
   constants: { WIDTH: WIDTH, HEIGHT: HEIGHT, WIN_SCORE: WIN_SCORE, BALL_RADIUS: BALL_RADIUS },
   setBall: function (x, y, vx, vy) {
-    ball.x = x; ball.y = y; ball.vx = vx; ball.vy = vy;
+    ball.x = x; ball.y = y; ball.vx = vx; ball.vy = vy; ball.spin = 0;
     ball.speed = Math.hypot(vx, vy) || BALL_START_SPEED;
     state.phase = 'play';
   },

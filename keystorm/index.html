@@ -95,6 +95,8 @@
   .word.tier-short { border-color: #2e8f7a; background: linear-gradient(180deg, rgba(35, 110, 96, 0.95), rgba(20, 66, 58, 0.95)); }
   .word.tier-mid   { border-color: #55619c; }
   .word.tier-long  { border-color: #8e5aa8; background: linear-gradient(180deg, rgba(94, 58, 130, 0.95), rgba(52, 32, 80, 0.95)); }
+  /* Gold bonus word: falls faster, pays a big bonus (class added in JS at spawn). */
+  .word.bonus { border-color: #ffd54f; color: #ffe082; background: linear-gradient(180deg, rgba(146, 112, 18, 0.97), rgba(92, 70, 10, 0.97)); box-shadow: 0 0 16px rgba(255, 213, 79, 0.65), 0 5px 12px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
   .word.targeted {
     border-color: #ffd54f;
     background: linear-gradient(180deg, rgba(122, 96, 22, 0.97), rgba(74, 58, 14, 0.97));
@@ -191,6 +193,8 @@
     <div><span class="label">Best</span><span class="value" id="best">0</span></div>
     <div><span class="label">Lives</span><span class="value" id="lives">3</span></div>
     <div><span class="label">Streak</span><span class="value" id="streak">0</span></div>
+    <div><span class="label">Combo</span><span class="value" id="combo">0</span></div>
+    <div><span class="label">Multiplier</span><span class="value" id="mult">x1</span></div>
     <div><span class="label">Cleared</span><span class="value" id="cleared">0</span></div>
     <div><span class="label">Best WPM</span><span class="value" id="best-wpm">0</span></div>
   </div>
@@ -208,7 +212,8 @@ Click Start (or press any key) and start typing!</p>
   </div>
 
   <p class="controls">
-    <b>Type:</b> just start typing — the lowest matching word is targeted &nbsp;·&nbsp; <b>Pause:</b> Esc anytime, or P when no word is partly typed (so P still types inside a word) &nbsp;·&nbsp; <b>Restart:</b> Enter after game over
+    <b>Type:</b> just start typing — the lowest matching word is targeted &nbsp;·&nbsp; <b>Pause:</b> Esc anytime, or P when no word is partly typed (so P still types inside a word) &nbsp;·&nbsp; <b>Restart:</b> Enter after game over<br>
+    <b>Combo streaks:</b> complete words back-to-back with no miss to raise your multiplier (+1&times; every 5 in a row) — a missed or landed word resets it &nbsp;·&nbsp; <b>Gold words</b> fall faster and pay a big bonus when completed
   </p>
 
   <script src="game.js"></script>

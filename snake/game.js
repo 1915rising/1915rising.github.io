@@ -29,6 +29,10 @@
   var MIN_STEP_MS = 70;       // fastest the snake is allowed to move
   var STEP_SHRINK_MS = 3;     // each apple shaves this much off the step
   var POINTS_PER_APPLE = 10;
+  var GOLDEN_EVERY = 5;       // a golden apple appears every 5 normal foods
+  var GOLDEN_POINTS = POINTS_PER_APPLE * 5;   // golden apple is worth 5x
+  var GOLDEN_DURATION_MS = 6000;              // ~6 seconds to grab it
+  var GOLDEN_GROWTH = 2;      // extra segments owed when it is eaten
 
   var PHASE_READY = "ready";      // waiting for the first move key
   var PHASE_PLAYING = "playing";
@@ -73,6 +77,9 @@
       dir: { x: 1, y: 0 },          // moving right
       dirQueue: [],                  // turns waiting for the next step
       food: null,
+      golden: null,                  // { x, y } while a golden apple is live
+      goldenMsLeft: 0,               // countdown for the golden apple
+      foodsEaten: 0,                 // normal foods eaten this run
       score: 0,
       stepMs: START_STEP_MS,
       phase: PHASE_READY,
@@ -104,7 +111,29 @@
       endGame(true);
       return;
     }
+    // Never land on top of a live golden apple.
+    if (state.golden) {
+      empty = empty.filter(function (c) {
+        return !(c.x === state.golden.x && c.y === state.golden.y);
+      });
+      if (empty.length === 0) { state.food = null; return; }
+    }
     state.food = empty[Math.floor(Math.random() * empty.length)];
+  }
+
+  // Golden food: same random-empty-cell rule, also avoiding normal food.
+  function placeGolden() {
+    var empty = [];
+    for (var y = 0; y < ROWS; y++) {
+      for (var x = 0; x < COLS; x++) {
+        if (cellTaken(x, y)) continue;
+        if (state.food && state.food.x === x && state.food.y === y) continue;
+        empty.push({ x: x, y: y });
+      }
+    }
+    if (empty.length === 0) { state.golden = null; return; }
+    state.golden = empty[Math.floor(Math.random() * empty.length)];
+    state.goldenMsLeft = GOLDEN_DURATION_MS;
   }
 
   // ------------------------------------------------------------------
@@ -141,7 +170,8 @@
     // Self collision. The tail cell is about to move away, so it only
     // counts as an obstacle when the snake is growing this step.
     var willGrow = state.grown > 0 ||
-      (state.food !== null && nx === state.food.x && ny === state.food.y);
+      (state.food !== null && nx === state.food.x && ny === state.food.y) ||
+      (state.golden !== null && nx === state.golden.x && ny === state.golden.y);
     var limit = willGrow ? state.snake.length : state.snake.length - 1;
     for (var i = 0; i < limit; i++) {
       if (state.snake[i].x === nx && state.snake[i].y === ny) {
@@ -162,6 +192,22 @@
         born: nowMs()
       });
       placeFood();
+      state.foodsEaten += 1;
+      if (state.foodsEaten % GOLDEN_EVERY === 0 && !state.golden) {
+        placeGolden();
+      }
+    }
+
+    if (state.golden !== null && nx === state.golden.x && ny === state.golden.y) {
+      state.score += GOLDEN_POINTS;
+      state.grown += GOLDEN_GROWTH;
+      state.popups.push({
+        x: nx, y: ny,
+        text: "GOLDEN! +" + GOLDEN_POINTS,
+        born: nowMs()
+      });
+      state.golden = null;
+      state.goldenMsLeft = 0;
     }
 
     if (state.grown > 0) {
@@ -266,6 +312,43 @@
       ctx.beginPath();
       ctx.arc(fx - 3.5, fy - 3, 2.4, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Golden food: brighter apple with a countdown ring + bar, plus a
+    // "GOLDEN!" indicator, all shown only while it is live.
+    if (state.golden) {
+      var gx = state.golden.x * CELL + CELL / 2;
+      var gy = state.golden.y * CELL + CELL / 2;
+      var gFrac = Math.max(0, state.goldenMsLeft / GOLDEN_DURATION_MS);
+      ctx.save();
+      ctx.shadowColor = "rgba(255,255,255,0.9)";
+      ctx.shadowBlur = 16;
+      var goldenGrad = ctx.createRadialGradient(gx - 3, gy - 4, 2, gx, gy, 12);
+      goldenGrad.addColorStop(0, "#ffffff");
+      goldenGrad.addColorStop(0.45, "#ffe082");
+      goldenGrad.addColorStop(1, "#ff8f00");
+      ctx.fillStyle = goldenGrad;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      // Countdown ring: drains as time runs out.
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * gFrac);
+      ctx.stroke();
+      // Countdown bar above the cell.
+      ctx.fillStyle = "rgba(255,255,255,0.25)";
+      ctx.fillRect(state.golden.x * CELL + 2, state.golden.y * CELL - 5, CELL - 4, 3);
+      ctx.fillStyle = "#ffe082";
+      ctx.fillRect(state.golden.x * CELL + 2, state.golden.y * CELL - 5, (CELL - 4) * gFrac, 3);
+      // Indicator.
+      ctx.fillStyle = "#ffe082";
+      ctx.font = "bold 16px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("GOLDEN! " + Math.ceil(state.goldenMsLeft / 1000) + "s",
+        (COLS * CELL) / 2, 20);
     }
 
     // Snake: rounded segments, tail-to-head gradient, glossy head.
@@ -489,6 +572,14 @@
     if (elapsed > 250) elapsed = 250;   // tab was away; don't lurch
 
     if (state.phase === PHASE_PLAYING) {
+      // Golden countdown runs only while playing (pause freezes it).
+      if (state.golden) {
+        state.goldenMsLeft -= elapsed;
+        if (state.goldenMsLeft <= 0) {
+          state.golden = null;
+          state.goldenMsLeft = 0;
+        }
+      }
       accumulator += elapsed;
       while (accumulator >= state.stepMs) {
         accumulator -= state.stepMs;
@@ -560,6 +651,9 @@
         head: { x: state.snake[0].x, y: state.snake[0].y },
         dir: { x: state.dir.x, y: state.dir.y },
         food: state.food ? { x: state.food.x, y: state.food.y } : null,
+        golden: state.golden ? { x: state.golden.x, y: state.golden.y } : null,
+        goldenMsLeft: state.goldenMsLeft,
+        foodsEaten: state.foodsEaten,
         stepMs: state.stepMs
       };
     },

@@ -47,6 +47,10 @@ const COLORS = [
 
 // Points for clearing 1–4 lines at once (multiplied by level).
 const LINE_POINTS = [0, 100, 300, 500, 800];
+// Combo bonus: clearing lines on consecutive drops builds the combo
+// counter; each combo level past the first pays this many points
+// (multiplied by level), mirroring the standard combo scoring.
+const COMBO_POINTS_PER_LEVEL = 50;
 // Lines needed to advance each level.
 const LINES_PER_LEVEL = 10;
 
@@ -129,6 +133,10 @@ function createGame(rng) {
     bag: [],
     current: null,
     nextKey: null,
+    holdKey: null,
+    canHold: true,
+    combo: 0,
+    lastComboBonus: 0,
     score: 0,
     lines: 0,
     level: 1,
@@ -169,6 +177,49 @@ function spawnPiece(game) {
   }
   game.current = piece;
   return game.current;
+}
+
+// Bring a specific piece key into play (used by hold swaps, where the
+// piece comes from the hold slot rather than the next-piece queue, so
+// nextKey and the bag are left untouched).
+function spawnSpecificPiece(game, key) {
+  const matrix = cloneMatrix(SHAPES[key]);
+  const piece = {
+    key,
+    matrix,
+    x: Math.floor((COLS - matrix[0].length) / 2),
+    y: key === "I" ? -1 : 0,
+  };
+  if (collide(game.board, piece.matrix, piece.x, piece.y)) {
+    if (!collide(game.board, piece.matrix, piece.x, piece.y + 1)) {
+      piece.y += 1;
+    } else {
+      game.current = piece;
+      game.over = true;
+      return game.current;
+    }
+  }
+  game.current = piece;
+  return game.current;
+}
+
+// Hold piece (standard rule): swap the current piece with the held
+// piece, at most once per drop — canHold is restored when a piece
+// locks (see lockPiece). With an empty hold slot, the current piece
+// is stored and the next queued piece spawns instead.
+function holdPiece(game) {
+  if (game.over || !game.current || !game.canHold) return false;
+  const currentKey = game.current.key;
+  if (game.holdKey === null) {
+    game.holdKey = currentKey;
+    spawnPiece(game);
+  } else {
+    const heldKey = game.holdKey;
+    game.holdKey = currentKey;
+    spawnSpecificPiece(game, heldKey);
+  }
+  game.canHold = false;
+  return true;
 }
 
 function movePiece(game, dx) {
@@ -239,11 +290,26 @@ function hardDrop(game) {
 function lockPiece(game) {
   merge(game.board, game.current);
   const cleared = clearLines(game.board);
+  game.lastComboBonus = 0;
   if (cleared > 0) {
     game.score += LINE_POINTS[cleared] * game.level;
     game.lines += cleared;
     game.level = Math.floor(game.lines / LINES_PER_LEVEL) + 1;
+    // Combo: this drop cleared lines, so the chain grows. The first
+    // clear in a chain pays no bonus; each further consecutive clear
+    // pays COMBO_POINTS_PER_LEVEL * (combo - 1) * level.
+    game.combo += 1;
+    if (game.combo > 1) {
+      game.lastComboBonus =
+        COMBO_POINTS_PER_LEVEL * (game.combo - 1) * game.level;
+      game.score += game.lastComboBonus;
+    }
+  } else {
+    // A drop that clears nothing breaks the chain.
+    game.combo = 0;
   }
+  // Locking a piece re-arms the hold slot for the next drop.
+  game.canHold = true;
   spawnPiece(game);
 }
 
@@ -259,6 +325,10 @@ function resetGame(game) {
   game.bag = fresh.bag;
   game.current = fresh.current;
   game.nextKey = fresh.nextKey;
+  game.holdKey = fresh.holdKey;
+  game.canHold = fresh.canHold;
+  game.combo = fresh.combo;
+  game.lastComboBonus = fresh.lastComboBonus;
   game.score = fresh.score;
   game.lines = fresh.lines;
   game.level = fresh.level;
@@ -273,6 +343,9 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   const ctx = canvas.getContext("2d");
   const nextCanvas = document.getElementById("next");
   const nextCtx = nextCanvas.getContext("2d");
+  const holdCanvas = document.getElementById("hold");
+  const holdCtx = holdCanvas ? holdCanvas.getContext("2d") : null;
+  const comboEl = document.getElementById("combo");
   const scoreEl = document.getElementById("score");
   const bestEl = document.getElementById("best");
   const linesEl = document.getElementById("lines");
@@ -423,6 +496,24 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       const oy = (nextCanvas.height / size - m.length) / 2;
       drawMatrix(nextCtx, cloneMatrix(m), ox, oy, size);
     }
+    // hold-piece preview (same style as the next-piece preview;
+    // dimmed while hold is spent for this drop)
+    if (holdCtx && holdCanvas) {
+      const holdGrad = holdCtx.createLinearGradient(0, 0, 0, holdCanvas.height);
+      holdGrad.addColorStop(0, "#181e42");
+      holdGrad.addColorStop(1, "#0d1024");
+      holdCtx.fillStyle = holdGrad;
+      holdCtx.fillRect(0, 0, holdCanvas.width, holdCanvas.height);
+      if (game.holdKey) {
+        const hm = SHAPES[game.holdKey];
+        const hsize = 20;
+        const hox = (holdCanvas.width / hsize - hm[0].length) / 2;
+        const hoy = (holdCanvas.height / hsize - hm.length) / 2;
+        holdCtx.globalAlpha = game.canHold ? 1 : 0.35;
+        drawMatrix(holdCtx, cloneMatrix(hm), hox, hoy, hsize);
+        holdCtx.globalAlpha = 1;
+      }
+    }
     // paused indicator
     if (paused && !game.over) {
       ctx.fillStyle = "rgba(11, 14, 26, 0.65)";
@@ -439,6 +530,10 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     }
     scoreEl.textContent = game.score;
     if (bestEl) bestEl.textContent = best;
+    if (comboEl) {
+      comboEl.textContent =
+        game.combo > 1 ? "x" + game.combo + " (+" + game.lastComboBonus + ")" : game.combo;
+    }
     linesEl.textContent = game.lines;
     levelEl.textContent = game.level;
     overlayEl.style.display = game.over ? "flex" : "none";
@@ -510,6 +605,10 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
         dropCounter = 0;
         event.preventDefault();
         break;
+      case "c":
+      case "C":
+        holdPiece(game);
+        break;
       default:
         return;
     }
@@ -523,6 +622,15 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     dropCounter = 0;
     draw();
   });
+
+  const holdBtn = document.getElementById("hold-btn");
+  if (holdBtn) {
+    holdBtn.addEventListener("click", () => {
+      if (!game.over && !paused) holdPiece(game);
+      holdBtn.blur();
+      draw();
+    });
+  }
 
   // Basic touch controls on the whole game container (the canvas alone
   // is small): tap = rotate, swipe left/right = move, swipe down =
@@ -591,12 +699,15 @@ if (typeof module !== "undefined" && module.exports) {
     SHAPES,
     COLORS,
     LINE_POINTS,
+    COMBO_POINTS_PER_LEVEL,
     createBoard,
     createGame,
     collide,
     merge,
     clearLines,
     spawnPiece,
+    spawnSpecificPiece,
+    holdPiece,
     movePiece,
     rotatePiece,
     stepDown,

@@ -54,6 +54,8 @@ var scoreEl = document.getElementById("score");
 var bestEl = document.getElementById("best");
 var livesEl = document.getElementById("lives");
 var streakEl = document.getElementById("streak");
+var comboEl = document.getElementById("combo");
+var multEl = document.getElementById("mult");
 var clearedEl = document.getElementById("cleared");
 var bestWpmEl = document.getElementById("best-wpm");
 var overlayEl = document.getElementById("overlay");
@@ -70,6 +72,15 @@ var target = null;  // the partly-typed word object, or null
 var score = 0;
 var lives = 3;
 var streak = 0;
+var comboStreak = 0; // consecutive completed words with no miss / landed word
+var BONUS_WORD_CHANCE = 0.12; // share of spawns that are gold bonus words
+var BONUS_WORD_SPEED = 1.55;  // bonus words fall this many times faster
+var BONUS_WORD_POINTS = 100;  // flat bonus for completing a gold word
+
+// Combo multiplier: x1 to start, +1 for every full 5-word combo streak.
+function comboMultiplier() {
+  return 1 + Math.floor(comboStreak / 5);
+}
 var cleared = 0;
 var totalKeys = 0;
 var correctKeys = 0;
@@ -84,6 +95,8 @@ function updateHud() {
   bestEl.textContent = String(best);
   livesEl.textContent = String(lives);
   streakEl.textContent = String(streak);
+  if (comboEl) comboEl.textContent = String(comboStreak);
+  if (multEl) multEl.textContent = "x" + comboMultiplier();
   clearedEl.textContent = String(cleared);
   bestWpmEl.textContent = String(bestWpm);
 }
@@ -122,12 +135,14 @@ function renderWord(w) {
 function spawnWord() {
   var text = WORDS[Math.floor(Math.random() * WORDS.length)];
   var el = document.createElement("div");
+  // Occasionally a special gold bonus word: falls faster, pays a big bonus.
+  var isBonus = Math.random() < BONUS_WORD_CHANCE;
   // Visual only: pill tint tier by word length (short / mid / long).
-  el.className = "word " + (text.length <= 4 ? "tier-short" : text.length <= 6 ? "tier-mid" : "tier-long");
+  el.className = "word " + (text.length <= 4 ? "tier-short" : text.length <= 6 ? "tier-mid" : "tier-long") + (isBonus ? " bonus" : "");
   playEl.appendChild(el);
-  var w = { el: el, text: text, typed: 0, x: 8, y: -34, speed: 0 };
+  var w = { el: el, text: text, typed: 0, x: 8, y: -34, speed: 0, bonus: isBonus };
   var d = difficulty();
-  w.speed = d.fallSpeed * (0.85 + Math.random() * 0.3);
+  w.speed = d.fallSpeed * (0.85 + Math.random() * 0.3) * (isBonus ? BONUS_WORD_SPEED : 1);
   renderWord(w);
   var maxX = Math.max(8, PLAY_W - el.offsetWidth - 8);
   w.x = 8 + Math.random() * (maxX - 8);
@@ -169,11 +184,17 @@ function shakeWord(w) {
 }
 
 function completeWord(w) {
-  var gained = w.text.length * 10;
-  score += gained;
+  var base = w.text.length * 10;
   cleared += 1;
   streak += 1;
-  showPopup(w.x, w.y, "+" + gained);
+  comboStreak += 1;
+  // Combo bonus: the base award is multiplied by the combo multiplier;
+  // the extra over base is the streak bonus (x1 = no extra yet).
+  var comboBonus = base * (comboMultiplier() - 1);
+  var bonusWordBonus = w.bonus ? BONUS_WORD_POINTS : 0;
+  var gained = base + comboBonus + bonusWordBonus;
+  score += gained;
+  showPopup(w.x, w.y, "+" + gained + (w.bonus ? " BONUS" : ""));
   removeWord(w);
   updateHud();
 }
@@ -182,6 +203,7 @@ function wordLanded(w) {
   removeWord(w);
   lives -= 1;
   streak = 0;
+  comboStreak = 0;
   flashEdge();
   updateHud();
   if (lives <= 0) gameOver();
@@ -198,6 +220,7 @@ function handleLetter(ch) {
       else renderWord(target);
     } else {
       streak = 0;
+      comboStreak = 0;
       shakeWord(target);
       updateHud();
     }
@@ -219,6 +242,7 @@ function handleLetter(ch) {
     else renderWord(target);
   } else {
     streak = 0;
+    comboStreak = 0;
     updateHud();
   }
 }
@@ -277,6 +301,7 @@ function startGame() {
   score = 0;
   lives = 3;
   streak = 0;
+  comboStreak = 0;
   cleared = 0;
   totalKeys = 0;
   correctKeys = 0;

@@ -55,6 +55,17 @@ const ROW_STYLES = [
 
 const START_LIVES = 3;
 
+// Power-up bricks: a marked subset drops a falling pickup when broken.
+const POWERUP_BRICK_CHANCE = 0.18;
+const POWERUP_TYPES = ["WIDE", "MULTI", "SLOW"];
+const POWERUP_FALL_SPEED = 150;
+const POWERUP_COLORS = { WIDE: "#4dd0e1", MULTI: "#ffb74d", SLOW: "#ba68c8" };
+const WIDE_DURATION = 12;
+const WIDE_FACTOR = 1.6;
+const SLOW_DURATION = 8;
+const SLOW_FACTOR = 0.6;
+let powerupCycle = 0;
+
 const BEST_KEY = "arcade-breakout-best";
 
 function loadBest() {
@@ -165,8 +176,19 @@ const game = {
   level: 1,
   paddle: { x: WIDTH / 2 - PADDLE_WIDTH / 2 },
   ball: { x: 0, y: 0, vx: 0, vy: 0, speed: BALL_BASE_SPEED },
+  balls: [],   // every live ball; game.ball is always balls[0]
+  pickups: [], // falling power-up pickups waiting to be caught
+  effects: { wide: 0, slow: 0 }, // seconds remaining per timed effect
   bricks: [],
 };
+
+function currentPaddleWidth() {
+  return game.effects.wide > 0 ? Math.round(PADDLE_WIDTH * WIDE_FACTOR) : PADDLE_WIDTH;
+}
+
+function effectiveBallSpeed(ball) {
+  return ball.speed * (game.effects.slow > 0 ? SLOW_FACTOR : 1);
+}
 
 // Brief juice on a brick break: a fading flash where the brick was and
 // a floating "+points" label. Both live for well under a second.
@@ -237,6 +259,9 @@ function buildLevel() {
         color: ROW_STYLES[row].color,
         points: ROW_STYLES[row].points,
         alive: true,
+        powerup: Math.random() < POWERUP_BRICK_CHANCE
+          ? POWERUP_TYPES[(powerupCycle++) % POWERUP_TYPES.length]
+          : null,
       });
     }
   }
@@ -249,12 +274,77 @@ function ballSpeedForLevel(level) {
 // Park the ball on the paddle, waiting for a launch.
 function resetBall() {
   ballTrail.length = 0;
+  game.balls = [game.ball];
+  game.pickups.length = 0;
+  game.effects.wide = 0;
+  game.effects.slow = 0;
   game.ball.speed = ballSpeedForLevel(game.level);
-  game.ball.x = game.paddle.x + PADDLE_WIDTH / 2;
+  game.ball.x = game.paddle.x + currentPaddleWidth() / 2;
   game.ball.y = PADDLE_Y - BALL_RADIUS - 1;
   game.ball.vx = 0;
   game.ball.vy = 0;
   game.state = "ready";
+}
+
+function spawnPickup(x, y, type) {
+  game.pickups.push({ x: x, y: y, type: type });
+}
+
+function spawnExtraBalls() {
+  const source = game.balls[0];
+  if (!source) return;
+  const speed = effectiveBallSpeed(source);
+  for (const angle of [-0.6, 0.6]) {
+    game.balls.push({
+      x: source.x, y: source.y,
+      vx: speed * Math.sin(angle),
+      vy: -speed * Math.cos(angle),
+      speed: source.speed,
+    });
+  }
+}
+
+function applyPickup(type) {
+  if (type === "WIDE") {
+    game.effects.wide = WIDE_DURATION;
+  } else if (type === "SLOW") {
+    if (game.effects.slow <= 0) {
+      for (const b of game.balls) { b.vx *= SLOW_FACTOR; b.vy *= SLOW_FACTOR; }
+    }
+    game.effects.slow = SLOW_DURATION;
+  } else if (type === "MULTI") {
+    spawnExtraBalls();
+  }
+  syncHud();
+}
+
+// Timed effects count down; when SLOW lapses the balls speed back up.
+function tickPowerups(dt) {
+  if (game.effects.wide > 0) game.effects.wide = Math.max(0, game.effects.wide - dt);
+  if (game.effects.slow > 0) {
+    game.effects.slow = Math.max(0, game.effects.slow - dt);
+    if (game.effects.slow <= 0) {
+      for (const b of game.balls) { b.vx /= SLOW_FACTOR; b.vy /= SLOW_FACTOR; }
+    }
+  }
+  if (game.effects.wide > 0 || game.effects.slow > 0) syncHud();
+}
+
+function updatePickups(dt) {
+  const width = currentPaddleWidth();
+  for (let i = game.pickups.length - 1; i >= 0; i--) {
+    const pickup = game.pickups[i];
+    pickup.y += POWERUP_FALL_SPEED * dt;
+    const caught =
+      pickup.y + 10 >= PADDLE_Y && pickup.y - 10 <= PADDLE_Y + PADDLE_HEIGHT &&
+      pickup.x >= game.paddle.x - 6 && pickup.x <= game.paddle.x + width + 6;
+    if (caught) {
+      applyPickup(pickup.type);
+      game.pickups.splice(i, 1);
+    } else if (pickup.y - 12 > HEIGHT) {
+      game.pickups.splice(i, 1);
+    }
+  }
 }
 
 function launchBall() {
@@ -295,19 +385,19 @@ function movePaddle(dt) {
 
   if (mouseX !== null) {
     // Ease the paddle centre toward the mouse for a smooth feel.
-    const target = mouseX - PADDLE_WIDTH / 2;
+    const target = mouseX - currentPaddleWidth() / 2;
     game.paddle.x += (target - game.paddle.x) * Math.min(1, dt * 22);
   }
 
   // Keep the paddle inside the arena.
   if (game.paddle.x < 0) game.paddle.x = 0;
-  if (game.paddle.x > WIDTH - PADDLE_WIDTH) {
-    game.paddle.x = WIDTH - PADDLE_WIDTH;
+  if (game.paddle.x > WIDTH - currentPaddleWidth()) {
+    game.paddle.x = WIDTH - currentPaddleWidth();
   }
 }
 
-function bounceOffWalls() {
-  const ball = game.ball;
+function bounceOffWalls(ball) {
+  ball = ball || game.ball;
   if (ball.x - BALL_RADIUS < 0) {
     ball.x = BALL_RADIUS;
     ball.vx = Math.abs(ball.vx);
@@ -324,34 +414,36 @@ function bounceOffWalls() {
 // The paddle bounce is the heart of Breakout: where the ball lands on
 // the paddle decides the rebound angle, from straight up (dead centre)
 // to 60 degrees off vertical (the very edge).
-function bounceOffPaddle() {
-  const ball = game.ball;
+function bounceOffPaddle(ball) {
+  ball = ball || game.ball;
   const paddle = game.paddle;
+  const width = currentPaddleWidth();
   if (ball.vy <= 0) return; // only when travelling downward
 
   const overPaddle =
     ball.x + BALL_RADIUS > paddle.x &&
-    ball.x - BALL_RADIUS < paddle.x + PADDLE_WIDTH &&
+    ball.x - BALL_RADIUS < paddle.x + width &&
     ball.y + BALL_RADIUS >= PADDLE_Y &&
     ball.y + BALL_RADIUS <= PADDLE_Y + PADDLE_HEIGHT + ball.vy * 0.05 + 4;
 
   if (!overPaddle) return;
 
-  const centre = paddle.x + PADDLE_WIDTH / 2;
-  let offset = (ball.x - centre) / (PADDLE_WIDTH / 2);
+  const centre = paddle.x + width / 2;
+  let offset = (ball.x - centre) / (width / 2);
   offset = Math.max(-1, Math.min(1, offset));
 
   const angle = offset * BALL_MAX_BOUNCE_ANGLE;
-  ball.vx = ball.speed * Math.sin(angle);
-  ball.vy = -ball.speed * Math.cos(angle);
+  const speed = effectiveBallSpeed(ball);
+  ball.vx = speed * Math.sin(angle);
+  ball.vy = -speed * Math.cos(angle);
   ball.y = PADDLE_Y - BALL_RADIUS - 0.5; // rest it exactly on the paddle
 }
 
 // Circle-vs-rectangle test for each live brick. On a hit the brick dies,
 // the score grows, and the ball reflects along the shallower overlap
 // axis so corner hits behave sensibly.
-function collideBricks() {
-  const ball = game.ball;
+function collideBricks(ball) {
+  ball = ball || game.ball;
   for (const brick of game.bricks) {
     if (!brick.alive) continue;
 
@@ -371,6 +463,9 @@ function collideBricks() {
       x: brick.x + brick.width / 2, y: brick.y,
       text: "+" + brick.points, life: 0.7, max: 0.7,
     });
+    if (brick.powerup) {
+      spawnPickup(brick.x + brick.width / 2, brick.y + brick.height / 2, brick.powerup);
+    }
     syncHud();
 
     if (Math.abs(dx) > Math.abs(dy)) {
@@ -386,9 +481,13 @@ function collideBricks() {
   }
 }
 
+// A life is lost only when EVERY ball is gone (multi-ball safe).
 function loseBallIfOut() {
-  const ball = game.ball;
-  if (ball.y - BALL_RADIUS <= HEIGHT) return;
+  game.balls = game.balls.filter((b) => b.y - BALL_RADIUS <= HEIGHT);
+  if (game.balls.length > 0) {
+    game.ball = game.balls[0];
+    return;
+  }
 
   game.lives -= 1;
   syncHud();
@@ -410,20 +509,27 @@ function update(dt) {
 
   if (game.state === "ready") {
     // The ball rides the paddle until launched.
-    game.ball.x = game.paddle.x + PADDLE_WIDTH / 2;
+    game.ball.x = game.paddle.x + currentPaddleWidth() / 2;
     game.ball.y = PADDLE_Y - BALL_RADIUS - 1;
     return;
   }
   if (game.state !== "playing") return;
 
-  game.ball.x += game.ball.vx * dt;
-  game.ball.y += game.ball.vy * dt;
-  ballTrail.push({ x: game.ball.x, y: game.ball.y });
-  if (ballTrail.length > 14) ballTrail.shift();
+  tickPowerups(dt);
+  updatePickups(dt);
 
-  bounceOffWalls();
-  bounceOffPaddle();
-  collideBricks();
+  for (const ball of game.balls.slice()) {
+    ball.x += ball.vx * dt;
+    ball.y += ball.vy * dt;
+    if (ball === game.balls[0]) {
+      ballTrail.push({ x: ball.x, y: ball.y });
+      if (ballTrail.length > 14) ballTrail.shift();
+    }
+    bounceOffWalls(ball);
+    bounceOffPaddle(ball);
+    collideBricks(ball);
+    if (game.state !== "playing") return; // e.g. next level was reached
+  }
   loseBallIfOut();
 }
 
@@ -448,6 +554,36 @@ function draw() {
     ctx.fillStyle = "rgba(0,0,0,0.18)";
     roundRectPath(brick.x + 3, brick.y + brick.height - 5, brick.width - 6, 3, 1.5);
     ctx.fill();
+    if (brick.powerup) {
+      // Marked power-up brick: glowing dot + the pickup's initial.
+      ctx.save();
+      ctx.shadowColor = POWERUP_COLORS[brick.powerup];
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = POWERUP_COLORS[brick.powerup];
+      ctx.beginPath();
+      ctx.arc(brick.x + brick.width / 2, brick.y + brick.height / 2, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = "#10142a";
+      ctx.font = "bold 9px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(brick.powerup[0], brick.x + brick.width / 2, brick.y + brick.height / 2 + 3);
+    }
+  }
+
+  // Falling power-up pickups: coloured chips labelled with their effect.
+  for (const pickup of game.pickups) {
+    ctx.save();
+    ctx.shadowColor = POWERUP_COLORS[pickup.type];
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = POWERUP_COLORS[pickup.type];
+    roundRectPath(pickup.x - 11, pickup.y - 11, 22, 22, 6);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "#10142a";
+    ctx.font = "bold 12px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(pickup.type[0], pickup.x, pickup.y + 4);
   }
 
   // Brick-break flashes
@@ -492,28 +628,30 @@ function draw() {
   padGrad.addColorStop(0.45, "#ffd54f");
   padGrad.addColorStop(1, "#e6a817");
   ctx.fillStyle = padGrad;
-  roundRectPath(game.paddle.x, PADDLE_Y, PADDLE_WIDTH, PADDLE_HEIGHT, 6);
+  roundRectPath(game.paddle.x, PADDLE_Y, currentPaddleWidth(), PADDLE_HEIGHT, 6);
   ctx.fill();
   ctx.restore();
   ctx.fillStyle = "rgba(255,255,255,0.5)";
-  roundRectPath(game.paddle.x + 6, PADDLE_Y + 2, PADDLE_WIDTH - 12, 3, 1.5);
+  roundRectPath(game.paddle.x + 6, PADDLE_Y + 2, currentPaddleWidth() - 12, 3, 1.5);
   ctx.fill();
 
-  // Ball: glowing radial-gradient sphere.
-  ctx.save();
-  ctx.shadowColor = "rgba(232,234,246,0.9)";
-  ctx.shadowBlur = 16;
-  const ballGrad = ctx.createRadialGradient(
-    game.ball.x - 2, game.ball.y - 2, 1, game.ball.x, game.ball.y, BALL_RADIUS);
-  ballGrad.addColorStop(0, "#ffffff");
-  ballGrad.addColorStop(0.6, "#e8eaf6");
-  ballGrad.addColorStop(1, "#aeb6d8");
-  ctx.beginPath();
-  ctx.arc(game.ball.x, game.ball.y, BALL_RADIUS, 0, Math.PI * 2);
-  ctx.fillStyle = ballGrad;
-  ctx.fill();
-  ctx.closePath();
-  ctx.restore();
+  // Balls: glowing radial-gradient spheres (one per live ball).
+  for (const ball of game.balls) {
+    ctx.save();
+    ctx.shadowColor = "rgba(232,234,246,0.9)";
+    ctx.shadowBlur = 16;
+    const ballGrad = ctx.createRadialGradient(
+      ball.x - 2, ball.y - 2, 1, ball.x, ball.y, BALL_RADIUS);
+    ballGrad.addColorStop(0, "#ffffff");
+    ballGrad.addColorStop(0.6, "#e8eaf6");
+    ballGrad.addColorStop(1, "#aeb6d8");
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, BALL_RADIUS, 0, Math.PI * 2);
+    ctx.fillStyle = ballGrad;
+    ctx.fill();
+    ctx.closePath();
+    ctx.restore();
+  }
 
   // State overlays
   ctx.textAlign = "center";
@@ -552,6 +690,14 @@ function syncHud() {
   document.getElementById("best").textContent = String(game.best);
   document.getElementById("level").textContent = String(game.level);
   document.getElementById("lives").textContent = String(game.lives);
+  const powerEl = document.getElementById("power");
+  if (powerEl) {
+    const active = [];
+    if (game.effects.wide > 0) active.push("WIDE " + Math.ceil(game.effects.wide) + "s");
+    if (game.effects.slow > 0) active.push("SLOW " + Math.ceil(game.effects.slow) + "s");
+    if (game.balls.length > 1) active.push("BALLS x" + game.balls.length);
+    powerEl.textContent = active.length ? active.join(" · ") : "—";
+  }
 }
 
 /* ------------------------------------------------------------------ */

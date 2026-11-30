@@ -207,6 +207,7 @@ const runner = {
   vy: 0,              // vertical velocity, px/s (up is positive)
   grounded: true,
   ducking: false,
+  jumpsUsed: 0,       // jumps spent since leaving the ground (max 2: double jump)
   jumpHold: 0,        // time spent in the variable-jump hold window
   runPhase: 0,        // leg-swing animation phase
 
@@ -230,6 +231,7 @@ const runner = {
     this.grounded = false;
     this.ducking = false;
     this.jumpHold = 0;
+    this.jumpsUsed += 1;
   },
 
   reset() {
@@ -237,6 +239,7 @@ const runner = {
     this.vy = 0;
     this.grounded = true;
     this.ducking = false;
+    this.jumpsUsed = 0;
     this.jumpHold = 0;
     this.runPhase = 0;
   },
@@ -271,6 +274,27 @@ function spawnObstacle(speed) {
   const minGap = 250 + speed * 0.42;
   const gap = minGap + Math.random() * 320;
   spawnTimer = gap / speed;
+}
+
+/* ---------------------------------------------------------------------
+   4b. Coins
+   Gold coins drift in at jump-arc heights. Running or jumping through
+   one collects it: +COIN_POINTS bonus points and +1 on the coin
+   counter (kept separate from the distance score / best).
+   --------------------------------------------------------------------- */
+
+const COIN_R = 9;
+const COIN_POINTS = 10;
+const COIN_HEIGHTS = [52, 88, 122];   // px above the ground: low, mid, high arc
+let coins = [];
+let coinTimer = 0;
+let coinsCollected = 0;
+let bonusPoints = 0;
+
+function spawnCoin() {
+  const h = COIN_HEIGHTS[Math.floor(Math.random() * COIN_HEIGHTS.length)];
+  coins.push({ x: VIEW_W + 40, y: GROUND_Y - h, taken: false });
+  coinTimer = 1.1 + Math.random() * 1.3;
 }
 
 /* ---------------------------------------------------------------------
@@ -343,6 +367,10 @@ function scoreMeters() {
 function startRun() {
   runner.reset();
   obstacles = [];
+  coins = [];
+  coinTimer = 1.4;
+  coinsCollected = 0;
+  bonusPoints = 0;
   speed = START_SPEED;
   distancePx = 0;
   spawnTimer = 0.9;
@@ -397,6 +425,8 @@ function update(dt) {
   // --- runner vertical motion ---
   const ducking = duckHeld();
   if (jumpPressed() && runner.grounded) runner.jump();
+  // Double jump: one extra jump press while airborne.
+  else if (jumpPressed() && !runner.grounded && runner.jumpsUsed < 2) runner.jump();
 
   if (!runner.grounded) {
     let g = GRAVITY;
@@ -411,6 +441,7 @@ function update(dt) {
       runner.y = 0;
       runner.vy = 0;
       runner.grounded = true;
+      runner.jumpsUsed = 0;
     }
   }
   runner.ducking = runner.grounded && ducking;
@@ -423,8 +454,25 @@ function update(dt) {
   for (const ob of obstacles) ob.x -= speed * dt;
   obstacles = obstacles.filter((ob) => ob.x + ob.w > -60);
 
+  // --- coins ---
+  coinTimer -= dt;
+  if (coinTimer <= 0) spawnCoin();
+  for (const coin of coins) coin.x -= speed * dt;
+  coins = coins.filter((coin) => !coin.taken && coin.x + COIN_R > -20);
+
   // --- collisions ---
   const rb = runner.box();
+  // Coin pickup: coin centre inside the runner box (slightly expanded).
+  for (const coin of coins) {
+    if (
+      coin.x > rb.x - COIN_R && coin.x < rb.x + rb.w + COIN_R &&
+      coin.y > rb.y - COIN_R && coin.y < rb.y + rb.h + COIN_R
+    ) {
+      coin.taken = true;
+      coinsCollected += 1;
+      bonusPoints += COIN_POINTS;
+    }
+  }
   for (const ob of obstacles) {
     const obBox = obstacleBox(ob);
     if (boxesOverlap(rb, obBox)) {
@@ -663,6 +711,23 @@ function drawObstacles() {
     }
   }
 }
+function drawCoins() {
+  const spin = Math.abs(Math.sin(performance.now() / 280));
+  for (const coin of coins) {
+    ctx.save();
+    ctx.shadowColor = "rgba(255,213,79,0.8)";
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = "#ffd54f";
+    ctx.beginPath();
+    ctx.ellipse(coin.x, coin.y, Math.max(2.5, COIN_R * spin), COIN_R, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "rgba(230,168,23,0.9)";
+    ctx.beginPath();
+    ctx.ellipse(coin.x, coin.y, Math.max(1.2, (COIN_R - 3.5) * spin), COIN_R - 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
 function drawDust() {
   for (const p of dustParticles) {
     ctx.save();
@@ -683,6 +748,11 @@ function drawHud() {
   ctx.font = "14px 'Segoe UI', system-ui, sans-serif";
   ctx.fillStyle = "#9fa8c9";
   ctx.fillText("Best " + bestMeters + " m", VIEW_W - 18, 56);
+  // Coin counter (bonus points are separate from the distance score).
+  ctx.font = "bold 16px 'Segoe UI', system-ui, sans-serif";
+  ctx.fillStyle = "#ffd54f";
+  ctx.textAlign = "left";
+  ctx.fillText("Coins: " + coinsCollected + "  (+" + bonusPoints + " bonus)", 18, 34);
   ctx.textAlign = "left";
 }
 
@@ -704,6 +774,7 @@ function render() {
   drawBackground();
   drawGround();
   drawDust();
+  drawCoins();
   drawObstacles();
   // Soft contact shadow under the runner (shrinks as it jumps).
   if (phase !== "over") {

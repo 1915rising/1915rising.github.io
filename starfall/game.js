@@ -40,6 +40,11 @@ const ENEMY_BASE_SCORE = 100;
 
 const WAVE_BREAK_TIME = 2.2;  // seconds of calm between waves
 
+const POWERUP_DROP_CHANCE = 0.12; // chance a defeated enemy drops a power-up
+const POWERUP_FALL_SPEED = 110;   // px per second
+const SPREAD_DURATION = 10;       // seconds of triple shot
+const COMBO_WINDOW = 2.5;         // seconds to keep a kill combo alive
+
 // Cached background gradient (created once, reused every frame).
 const SKY_GRADIENT = ctx.createLinearGradient(0, 0, 0, HEIGHT);
 SKY_GRADIENT.addColorStop(0, '#04061a');
@@ -147,8 +152,17 @@ function createPlayer() {
   };
 }
 
-function createBullet(x, y) {
-  return { x, y, radius: BULLET_RADIUS, alive: true };
+function createBullet(x, y, vx) {
+  return { x, y, vx: vx || 0, radius: BULLET_RADIUS, alive: true };
+}
+
+function createPowerup(x, y) {
+  return {
+    x, y,
+    radius: 10,
+    type: Math.random() < 0.5 ? 'shield' : 'spread',
+    alive: true,
+  };
 }
 
 function createEnemy(x, wave) {
@@ -252,6 +266,11 @@ const state = {
   enemies: [],
   particles: [],
   popups: [],
+  powerups: [],
+  shield: false,     // absorbs one hit when true
+  spreadTimer: 0,    // seconds of triple shot remaining
+  combo: 0,          // consecutive kills inside the combo window
+  comboTimer: 0,     // seconds left before the combo resets
   stars: createStarfield(90),
 };
 
@@ -272,6 +291,11 @@ function resetGame() {
   state.enemies = [];
   state.particles = [];
   state.popups = [];
+  state.powerups = [];
+  state.shield = false;
+  state.spreadTimer = 0;
+  state.combo = 0;
+  state.comboTimer = 0;
   state.player = createPlayer();
   state.phase = 'wavebreak';
   state.waveTimer = 0.8;
@@ -279,6 +303,15 @@ function resetGame() {
 }
 
 function loseLife() {
+  // An active shield absorbs one hit instead of costing a life.
+  if (state.shield) {
+    state.shield = false;
+    state.player.invulnerableTimer = 1.6;
+    state.particles.push(
+      ...createParticles(state.player.x, state.player.y, 18, COLORS.ship),
+    );
+    return;
+  }
   state.player.hitFlashTimer = 0.3;
   state.lives -= 1;
   state.particles.push(
@@ -329,7 +362,12 @@ function updatePlayer(dt) {
   player.hitFlashTimer = Math.max(0, player.hitFlashTimer - dt);
 
   if ((isDown(' ') || touchActive) && player.fireTimer <= 0) {
-    state.bullets.push(createBullet(player.x, player.y - player.radius - 4));
+    const noseY = player.y - player.radius - 4;
+    state.bullets.push(createBullet(player.x, noseY));
+    if (state.spreadTimer > 0) {
+      state.bullets.push(createBullet(player.x, noseY, -150));
+      state.bullets.push(createBullet(player.x, noseY, 150));
+    }
     player.fireTimer = FIRE_COOLDOWN;
   }
 }
@@ -351,7 +389,8 @@ function updateSpawning(dt) {
 function updateBullets(dt) {
   for (const bullet of state.bullets) {
     bullet.y -= BULLET_SPEED * dt;
-    if (bullet.y < -bullet.radius) {
+    bullet.x += (bullet.vx || 0) * dt;
+    if (bullet.y < -bullet.radius || bullet.x < -bullet.radius || bullet.x > WIDTH + bullet.radius) {
       bullet.alive = false;
     }
   }
@@ -389,19 +428,49 @@ function updateCollisions() {
       if (circlesOverlap(bullet, enemy)) {
         bullet.alive = false;
         enemy.alive = false;
-        const points = ENEMY_BASE_SCORE + state.wave * 10;
+        // Combo: kills chained within COMBO_WINDOW raise the multiplier.
+        state.combo = state.comboTimer > 0 ? state.combo + 1 : 1;
+        state.comboTimer = COMBO_WINDOW;
+        const multiplier = Math.max(1, state.combo);
+        const points = (ENEMY_BASE_SCORE + state.wave * 10) * multiplier;
         state.score += points;
         updateBestScore();
         state.popups.push({
-          x: enemy.x, y: enemy.y, text: `+${points}`, life: 0.8, maxLife: 0.8,
+          x: enemy.x, y: enemy.y,
+          text: multiplier > 1 ? `+${points} x${multiplier}` : `+${points}`,
+          life: 0.8, maxLife: 0.8,
         });
         state.particles.push(
           ...createParticles(enemy.x, enemy.y, 14, COLORS.particle),
         );
+        if (Math.random() < POWERUP_DROP_CHANCE) {
+          state.powerups.push(createPowerup(enemy.x, enemy.y));
+        }
         break; // one bullet kills at most one enemy
       }
     }
   }
+}
+
+function updatePowerups(dt) {
+  for (const powerup of state.powerups) {
+    powerup.y += POWERUP_FALL_SPEED * dt;
+    if (powerup.y - powerup.radius > HEIGHT) {
+      powerup.alive = false;
+      continue;
+    }
+    if (circlesOverlap(powerup, state.player)) {
+      powerup.alive = false;
+      if (powerup.type === 'shield') state.shield = true;
+      else state.spreadTimer = SPREAD_DURATION;
+      state.popups.push({
+        x: state.player.x, y: state.player.y - 24,
+        text: powerup.type === 'shield' ? 'SHIELD' : 'SPREAD',
+        life: 0.8, maxLife: 0.8,
+      });
+    }
+  }
+  state.powerups = state.powerups.filter((p) => p.alive);
 }
 
 function updatePopups(dt) {
@@ -471,11 +540,15 @@ function update(dt, elapsed) {
   }
 
   // phase === 'playing'
+  state.spreadTimer = Math.max(0, state.spreadTimer - dt);
+  state.comboTimer = Math.max(0, state.comboTimer - dt);
+  if (state.comboTimer <= 0) state.combo = 0;
   updatePlayer(dt);
   updateSpawning(dt);
   updateBullets(dt);
   updateEnemies(dt, elapsed);
   updateCollisions();
+  updatePowerups(dt);
   updateParticles(dt);
   updatePopups(dt);
   pruneEntities();
@@ -520,8 +593,39 @@ function drawStarfield() {
   ctx.globalAlpha = 1;
 }
 
+function drawPowerups() {
+  ctx.textAlign = 'center';
+  for (const powerup of state.powerups) {
+    const isShield = powerup.type === 'shield';
+    ctx.save();
+    ctx.shadowColor = isShield ? COLORS.ship : '#ff7ae0';
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = isShield ? COLORS.ship : '#ff7ae0';
+    ctx.beginPath();
+    ctx.arc(powerup.x, powerup.y, powerup.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = '#0a1230';
+    ctx.font = '700 10px system-ui, sans-serif';
+    ctx.fillText(isShield ? 'SH' : '3x', powerup.x, powerup.y + 3.5);
+  }
+}
+
 function drawPlayer() {
   const { x, y } = state.player;
+
+  // Shield: a bright ring around the ship while it can absorb a hit.
+  if (state.shield) {
+    ctx.save();
+    ctx.strokeStyle = COLORS.ship;
+    ctx.shadowColor = COLORS.ship;
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, 24, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Blink while invulnerable so the player can see the grace period.
   if (state.player.invulnerableTimer > 0 && Math.floor(state.player.invulnerableTimer * 12) % 2 === 0) {
@@ -701,6 +805,21 @@ function drawHud() {
   ctx.textAlign = 'center';
   ctx.fillText(`Wave ${Math.max(1, state.wave)}`, WIDTH / 2, 26);
 
+  if (state.combo >= 2) {
+    ctx.fillStyle = COLORS.shipAccent;
+    ctx.fillText(`Combo x${state.combo}`, WIDTH / 2, 46);
+  }
+
+  ctx.fillStyle = COLORS.dimText;
+  ctx.font = '600 13px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  const status = [];
+  if (state.shield) status.push('Shield up');
+  if (state.spreadTimer > 0) status.push(`Spread ${Math.ceil(state.spreadTimer)}s`);
+  if (status.length) ctx.fillText(status.join(' · '), 14, 66);
+  ctx.fillStyle = COLORS.text;
+  ctx.font = '600 16px system-ui, sans-serif';
+
   // Lives as small ship triangles in the top-right corner.
   ctx.fillStyle = COLORS.ship;
   for (let i = 0; i < state.lives; i++) {
@@ -732,6 +851,7 @@ function draw() {
   drawStarfield();
   drawBullets();
   drawEnemies();
+  drawPowerups();
   drawParticles();
   drawPopups();
   if (state.phase !== 'gameover') {
