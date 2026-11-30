@@ -276,6 +276,7 @@ if (typeof document !== "undefined") {
         const showMine = cell.mine && (cell.revealed || (game.over && !game.won));
         if (cell.revealed && !cell.mine) {
           el.classList.add("revealed");
+          if (cell.count === 0) el.classList.add("empty"); // visual only: sunken empty well
           if (cell.count > 0) {
             el.textContent = cell.count;
             el.classList.add("n" + cell.count);

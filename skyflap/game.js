@@ -50,6 +50,39 @@
   var scoreEl = document.getElementById("score");
   var bestEl = document.getElementById("best");
 
+  // Cached gradients (created once, reused every frame).
+  var SKY_GRADIENT = ctx.createLinearGradient(0, 0, 0, H);
+  SKY_GRADIENT.addColorStop(0, "#070a24");
+  SKY_GRADIENT.addColorStop(0.55, "#14224d");
+  SKY_GRADIENT.addColorStop(1, "#274067");
+  var PILLAR_GRADIENT = ctx.createLinearGradient(0, 0, GATE_W, 0);
+  PILLAR_GRADIENT.addColorStop(0, "#43a465");
+  PILLAR_GRADIENT.addColorStop(0.18, "#2e7d4f");
+  PILLAR_GRADIENT.addColorStop(0.85, "#256b41");
+  PILLAR_GRADIENT.addColorStop(1, "#1d5734");
+
+  // Visual-only scenery: twinkling stars and two layers of drifting
+  // clouds for parallax, plus the skiff's fading motion trail.
+  var sceneryStars = [];
+  for (var ss = 0; ss < 70; ss++) {
+    sceneryStars.push({
+      x: Math.random() * W, y: Math.random() * SKY_H,
+      r: Math.random() < 0.2 ? 1.7 : 1,
+      phase: Math.random() * Math.PI * 2,
+      speed: 1 + Math.random() * 2.6
+    });
+  }
+  var clouds = [];
+  for (var cc = 0; cc < 7; cc++) {
+    clouds.push({
+      x: Math.random() * W, y: 30 + Math.random() * (SKY_H - 140),
+      s: 0.6 + Math.random() * 1.1,          // scale
+      layer: cc % 2,                          // 0 = far/slow, 1 = near/fast
+      a: 0.10 + Math.random() * 0.10
+    });
+  }
+  var birdTrail = []; // [{ x, y, life }]
+
   // ------------------------------------------------------------------
   // State
   // ------------------------------------------------------------------
@@ -101,6 +134,7 @@
     S.birdVy = 0;
     S.tilt = 0;
     S.gates = [];
+    birdTrail = [];
     S.spawnIn = 0.6;      // first gate arrives quickly
     S.score = 0;
     S.paused = false;
@@ -167,6 +201,14 @@
     S.birdY += S.birdVy * dt;
     S.tilt = Math.max(-0.45, Math.min(1.15, S.birdVy / 700));
 
+    // Visual only: leave a short fading trail behind the skiff.
+    birdTrail.push({ x: BIRD_X - 14, y: S.birdY + 4, life: 0.32 });
+    for (var ti = birdTrail.length - 1; ti >= 0; ti--) {
+      birdTrail[ti].life -= dt;
+      birdTrail[ti].x -= gateSpeed() * dt * 0.55;
+      if (birdTrail[ti].life <= 0) birdTrail.splice(ti, 1);
+    }
+
     // Gates: spawn on a timer, scroll left, drop once fully off-screen.
     S.spawnIn -= dt;
     if (S.spawnIn <= 0) {
@@ -205,17 +247,84 @@
   // ------------------------------------------------------------------
   // Rendering
   // ------------------------------------------------------------------
+  function drawScenery() {
+    // Twinkling stars.
+    ctx.fillStyle = "#dfe6ff";
+    for (var i = 0; i < sceneryStars.length; i++) {
+      var st = sceneryStars[i];
+      ctx.globalAlpha = (st.r > 1 ? 0.9 : 0.5) *
+        (0.65 + 0.35 * Math.sin(S.time * st.speed + st.phase));
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Drifting clouds, two parallax layers (far layer slower/fainter).
+    ctx.fillStyle = "#cdd8ff";
+    for (var j = 0; j < clouds.length; j++) {
+      var c = clouds[j];
+      var speed = c.layer === 0 ? 9 : 22;
+      var cx = ((c.x - S.time * speed) % (W + 160) + (W + 160)) % (W + 160) - 80;
+      ctx.globalAlpha = c.a * (c.layer === 0 ? 0.7 : 1);
+      ctx.beginPath();
+      ctx.arc(cx, c.y, 17 * c.s, 0, Math.PI * 2);
+      ctx.arc(cx + 16 * c.s, c.y + 3 * c.s, 12 * c.s, 0, Math.PI * 2);
+      ctx.arc(cx - 16 * c.s, c.y + 4 * c.s, 11 * c.s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawTrail() {
+    ctx.fillStyle = "#ffd54f";
+    for (var i = 0; i < birdTrail.length; i++) {
+      var p = birdTrail[i];
+      ctx.globalAlpha = Math.max(0, p.life / 0.32) * 0.4;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2 + p.life * 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Deterministic impact burst shown briefly on the game-over screen.
+  function drawBurst() {
+    if (S.mode !== "over") return;
+    var age = S.time - S.overAt;
+    if (age < 0 || age > 0.8) return;
+    var spread = age / 0.8;
+    ctx.save();
+    ctx.globalAlpha = 1 - spread;
+    ctx.strokeStyle = "#ffb300";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(BIRD_X, S.birdY, 8 + spread * 46, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = "#ffd54f";
+    for (var i = 0; i < 10; i++) {
+      var a = (i / 10) * Math.PI * 2 + 0.35;
+      var d = 12 + spread * 58;
+      ctx.beginPath();
+      ctx.arc(BIRD_X + Math.cos(a) * d, S.birdY + Math.sin(a) * d,
+        2.6 * (1 - spread) + 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
   function draw() {
-    // Sky.
-    var sky = ctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, "#0b0e1a");
-    sky.addColorStop(1, "#182036");
-    ctx.fillStyle = sky;
+    // Sky (cached gradient) + scenery.
+    ctx.fillStyle = SKY_GRADIENT;
     ctx.fillRect(0, 0, W, H);
+    drawScenery();
 
     drawGates();
     drawGround();
+    drawTrail();
     drawBird();
+    drawBurst();
 
     // In-canvas prompts for the non-playing states.
     ctx.textAlign = "center";
@@ -259,23 +368,68 @@
     }
   }
 
+  function roundedRect(x, y, w, h, r) {
+    var rr = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.lineTo(x + w - rr, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+    ctx.lineTo(x + w, y + h - rr);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+    ctx.lineTo(x + rr, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+    ctx.lineTo(x, y + rr);
+    ctx.quadraticCurveTo(x, y, x + rr, y);
+    ctx.closePath();
+  }
+
   function pillar(x, y, h) {
     if (h <= 0) return;
-    ctx.fillStyle = "#2e7d4f";
-    ctx.fillRect(x, y, GATE_W, h);
-    ctx.fillStyle = "#43a465";
-    ctx.fillRect(x, y, 10, h); // lit edge
-    // Gold cap on the end that faces the gap.
+    // Body with a horizontal sheen gradient (translated into place).
+    ctx.save();
+    ctx.translate(x, 0);
+    ctx.fillStyle = PILLAR_GRADIENT;
+    ctx.fillRect(0, y, GATE_W, h);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.10)";
+    ctx.fillRect(8, y, 5, h); // glossy stripe
+    ctx.restore();
+    // Rounded gold cap on the end that faces the gap, with a soft glow.
+    var capY = y === 0 ? y + h - 16 : y;
+    ctx.save();
+    ctx.shadowColor = "#ffd54f";
+    ctx.shadowBlur = 8;
     ctx.fillStyle = "#ffd54f";
-    if (y === 0) ctx.fillRect(x - 3, y + h - 16, GATE_W + 6, 16);
-    else ctx.fillRect(x - 3, y, GATE_W + 6, 16);
+    roundedRect(x - 3, capY, GATE_W + 6, 16, 5);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "rgba(120, 72, 0, 0.45)";
+    ctx.fillRect(x - 3, y === 0 ? capY + 12 : capY, GATE_W + 6, 4);
   }
 
   function drawGround() {
     ctx.fillStyle = "#141a2e";
     ctx.fillRect(0, SKY_H, W, GROUND_H);
+    // Scrolling hazard chevrons so the ground reads as moving.
+    var off = -((S.time * 172) % 48);
+    ctx.fillStyle = "rgba(255, 213, 79, 0.20)";
+    for (var x = off; x < W; x += 48) {
+      ctx.beginPath();
+      ctx.moveTo(x, SKY_H + GROUND_H - 8);
+      ctx.lineTo(x + 14, SKY_H + 12);
+      ctx.lineTo(x + 28, SKY_H + GROUND_H - 8);
+      ctx.lineTo(x + 20, SKY_H + GROUND_H - 8);
+      ctx.lineTo(x + 14, SKY_H + 22);
+      ctx.lineTo(x + 8, SKY_H + GROUND_H - 8);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Glowing top edge.
+    ctx.save();
+    ctx.shadowColor = "#ffd54f";
+    ctx.shadowBlur = 8;
     ctx.fillStyle = "#ffd54f";
     ctx.fillRect(0, SKY_H, W, 3);
+    ctx.restore();
   }
 
   function drawBird() {
@@ -283,7 +437,20 @@
     ctx.translate(BIRD_X, S.birdY);
     ctx.rotate(S.tilt);
 
-    // Hull — a little sky-skiff drawn from paths.
+    // Tail fin.
+    ctx.fillStyle = "#f09c00";
+    ctx.beginPath();
+    ctx.moveTo(-15, -2);
+    ctx.lineTo(-24, -9);
+    ctx.lineTo(-22, 1);
+    ctx.lineTo(-24, 8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Hull — a little sky-skiff drawn from paths, with a soft glow.
+    ctx.save();
+    ctx.shadowColor = "#ffd54f";
+    ctx.shadowBlur = 12;
     ctx.fillStyle = "#ffd54f";
     ctx.beginPath();
     ctx.moveTo(20, 0);
@@ -291,6 +458,27 @@
     ctx.quadraticCurveTo(-20, -8, -18, 0);
     ctx.quadraticCurveTo(-20, 9, -8, 12);
     ctx.quadraticCurveTo(10, 13, 20, 0);
+    ctx.fill();
+    ctx.restore();
+    // Belly shading + top sheen.
+    ctx.fillStyle = "rgba(200, 120, 0, 0.30)";
+    ctx.beginPath();
+    ctx.moveTo(-16, 4);
+    ctx.quadraticCurveTo(0, 12, 17, 1);
+    ctx.quadraticCurveTo(8, 11, -6, 11);
+    ctx.quadraticCurveTo(-15, 10, -16, 4);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+    ctx.beginPath();
+    ctx.ellipse(2, -8, 8, 3, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+    // Beak.
+    ctx.fillStyle = "#ff8f00";
+    ctx.beginPath();
+    ctx.moveTo(18, -2);
+    ctx.lineTo(27, 1);
+    ctx.lineTo(18, 4);
+    ctx.closePath();
     ctx.fill();
 
     // Wing, flapping with time while a run is live.
@@ -303,10 +491,14 @@
     ctx.closePath();
     ctx.fill();
 
-    // Eye.
+    // Eye with a glint.
     ctx.fillStyle = "#0b0e1a";
     ctx.beginPath();
     ctx.arc(9, -4, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(10, -5, 1.1, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();

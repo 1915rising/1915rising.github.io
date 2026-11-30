@@ -200,41 +200,122 @@
     ctx.fillRect(x * CELL + pad, y * CELL + pad, CELL - pad * 2, CELL - pad * 2);
   }
 
+  // --- Visual helpers (rendering only) ---
+  var bgGradCache = null;
+  function boardGradient() {
+    if (!bgGradCache) {
+      bgGradCache = ctx.createLinearGradient(0, 0, 0, ROWS * CELL);
+      bgGradCache.addColorStop(0, "#161c3d");
+      bgGradCache.addColorStop(0.55, "#10142a");
+      bgGradCache.addColorStop(1, "#0a0d20");
+    }
+    return bgGradCache;
+  }
+  function roundRectPath(x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+  function drawRoundedCell(x, y, fill, inset, radius) {
+    var pad = inset || 1;
+    ctx.fillStyle = fill;
+    roundRectPath(x * CELL + pad, y * CELL + pad, CELL - pad * 2, CELL - pad * 2, radius || 6);
+    ctx.fill();
+  }
+
   function render() {
     if (!ctx) return;
-    // Board background with a faint checkerboard so movement reads well.
+    // Board: gradient wash over a faint checkerboard so movement reads well.
+    ctx.fillStyle = boardGradient();
+    ctx.fillRect(0, 0, COLS * CELL, ROWS * CELL);
     for (var y = 0; y < ROWS; y++) {
       for (var x = 0; x < COLS; x++) {
-        ctx.fillStyle = (x + y) % 2 === 0 ? "#10142a" : "#121733";
+        if ((x + y) % 2 === 0) continue;
+        ctx.fillStyle = "rgba(255,255,255,0.025)";
         ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
       }
     }
 
-    // Food: a gold apple with a small highlight.
+    // Food: a glossy gold apple (radial gradient + glow + leaf).
     if (state.food) {
-      drawCell(state.food.x, state.food.y, "#ffd54f", 3);
-      ctx.fillStyle = "#fff3c4";
-      ctx.fillRect(state.food.x * CELL + 6, state.food.y * CELL + 6, 5, 5);
+      var fx = state.food.x * CELL + CELL / 2;
+      var fy = state.food.y * CELL + CELL / 2;
+      var pulse = 1 + 0.06 * Math.sin(nowMs() / 280);
+      ctx.save();
+      ctx.shadowColor = "rgba(255,213,79,0.8)";
+      ctx.shadowBlur = 12;
+      var foodGrad = ctx.createRadialGradient(fx - 3, fy - 4, 2, fx, fy, 11 * pulse);
+      foodGrad.addColorStop(0, "#fff8d6");
+      foodGrad.addColorStop(0.45, "#ffd54f");
+      foodGrad.addColorStop(1, "#f39c12");
+      ctx.fillStyle = foodGrad;
+      ctx.beginPath();
+      ctx.arc(fx, fy + 1, 9.5 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = "#7cb342";
+      ctx.beginPath();
+      ctx.ellipse(fx + 3, fy - 9, 4, 2.2, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.beginPath();
+      ctx.arc(fx - 3.5, fy - 3, 2.4, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // Snake: pale tail fading to a bright green head.
+    // Snake: rounded segments, tail-to-head gradient, glossy head.
+    var snakeLen = Math.max(1, state.snake.length - 1);
     for (var i = state.snake.length - 1; i >= 0; i--) {
       var seg = state.snake[i];
       if (i === 0) {
-        drawCell(seg.x, seg.y, "#69f0ae", 1);
+        ctx.save();
+        ctx.shadowColor = "rgba(105,240,174,0.55)";
+        ctx.shadowBlur = 10;
+        var headGrad = ctx.createLinearGradient(seg.x * CELL, seg.y * CELL, seg.x * CELL, (seg.y + 1) * CELL);
+        headGrad.addColorStop(0, "#a7ffcb");
+        headGrad.addColorStop(0.5, "#69f0ae");
+        headGrad.addColorStop(1, "#2ecc71");
+        drawRoundedCell(seg.x, seg.y, headGrad, 1, 7);
+        ctx.restore();
+        // Gloss highlight on the head.
+        ctx.fillStyle = "rgba(255,255,255,0.35)";
+        roundRectPath(seg.x * CELL + 5, seg.y * CELL + 3, CELL - 10, 6, 3);
+        ctx.fill();
         // Eyes, offset toward the direction of travel.
-        ctx.fillStyle = "#0b0e1a";
         var ex = seg.x * CELL + CELL / 2 + state.dir.x * 3;
         var ey = seg.y * CELL + CELL / 2 + state.dir.y * 3;
         var px = state.dir.y !== 0 ? 5 : 0;   // eye spread perpendicular
         var py = state.dir.x !== 0 ? 5 : 0;
-        ctx.fillRect(ex - px - 2, ey - py - 2, 4, 4);
-        ctx.fillRect(ex + px - 2, ey + py - 2, 4, 4);
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(ex - px, ey - py, 3.4, 0, Math.PI * 2);
+        ctx.arc(ex + px, ey + py, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#0b0e1a";
+        ctx.beginPath();
+        ctx.arc(ex - px + state.dir.x, ey - py + state.dir.y, 1.9, 0, Math.PI * 2);
+        ctx.arc(ex + px + state.dir.x, ey + py + state.dir.y, 1.9, 0, Math.PI * 2);
+        ctx.fill();
       } else {
-        var shade = i % 2 === 0 ? "#2e7d32" : "#388e3c";
-        drawCell(seg.x, seg.y, shade, 2);
+        var t = 1 - i / snakeLen; // 0 tail -> 1 near head
+        var rC = Math.round(38 + 40 * t), gC = Math.round(110 + 70 * t), bC = Math.round(55 + 35 * t);
+        drawRoundedCell(seg.x, seg.y, "rgb(" + rC + "," + gC + "," + bC + ")", 2, 6);
+        ctx.fillStyle = "rgba(255,255,255," + (0.06 + 0.10 * t) + ")";
+        roundRectPath(seg.x * CELL + 5, seg.y * CELL + 3, CELL - 10, 5, 2.5);
+        ctx.fill();
       }
     }
+    // Soft vignette for depth.
+    var vig = ctx.createRadialGradient(240, 240, 150, 240, 240, 340);
+    vig.addColorStop(0, "rgba(0,0,0,0)");
+    vig.addColorStop(1, "rgba(0,0,0,0.28)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, COLS * CELL, ROWS * CELL);
 
     // Score popups: float up from the eaten apple and fade out.
     if (state.popups && state.popups.length > 0) {

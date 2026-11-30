@@ -249,7 +249,7 @@ if (typeof document !== 'undefined') {
       for (var i = 0; i < board.length; i++) {
         var v = board[i];
         cellEls[i].textContent = v === 0 ? '' : String(v);
-        cellEls[i].className = 'cell' + (v === 0 ? '' : (v <= 2048 ? ' v' + v : ' vbig'));
+        cellEls[i].className = 'cell' + (v === 0 ? '' : ' filled' + (v <= 2048 ? ' v' + v : ' vbig')); // 'filled' is visual only
       }
       scoreEl.textContent = String(score);
       if (score > best) {

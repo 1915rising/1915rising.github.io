@@ -299,14 +299,64 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   let lastTime = 0;
   let paused = false;
 
+  // --- Visual helpers (rendering only): per-colour gradient cache ---
+  const cellGradCache = {};
+  function shadeHex(hex, amt) {
+    const n = parseInt(hex.slice(1), 16);
+    const cl = (v) => Math.max(0, Math.min(255, v + amt));
+    return "rgb(" + cl((n >> 16) & 255) + "," + cl((n >> 8) & 255) + "," + cl(n & 255) + ")";
+  }
+  function roundRectPath(c, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+  function cellGradient(c, color, yPx, size) {
+    const key = color + "@" + size;
+    // Gradient is position-dependent; cache only by colour+size using a
+    // unit gradient re-created cheaply is avoided — cache per colour with
+    // coordinates relative via translation in drawCell. Here we build it
+    // at the real y (cache keyed by colour+size+y bucket is overkill, so
+    // gradients are cached per colour+size and drawn with save/translate).
+    if (!cellGradCache[key]) {
+      const g = c.createLinearGradient(0, 0, 0, size);
+      g.addColorStop(0, shadeHex(color, 60));
+      g.addColorStop(0.5, color);
+      g.addColorStop(1, shadeHex(color, -55));
+      cellGradCache[key] = g;
+    }
+    return cellGradCache[key];
+  }
+
   function drawCell(c, x, y, size, color) {
-    c.fillStyle = color;
-    c.fillRect(x * size, y * size, size, size);
+    const px = x * size, py = y * size, inset = Math.max(1, size * 0.05);
+    c.save();
+    c.translate(px, py);
+    // Body: vertical gradient (light top -> saturated mid -> dark base).
+    c.fillStyle = cellGradient(c, color, py, size);
+    roundRectPath(c, inset, inset, size - inset * 2, size - inset * 2, Math.max(2, size * 0.18));
+    c.fill();
+    // Bevel: bright top/left edges, dark bottom/right edges.
+    c.fillStyle = "rgba(255, 255, 255, 0.42)";
+    roundRectPath(c, inset + 2, inset + 1.5, size - inset * 2 - 4, size * 0.16, 2);
+    c.fill();
+    c.fillStyle = "rgba(255, 255, 255, 0.20)";
+    c.fillRect(inset + 1.5, inset + 2, 2, size - inset * 2 - 4);
+    c.fillStyle = "rgba(0, 0, 0, 0.28)";
+    c.fillRect(inset + 2, size - inset - 3.5, size - inset * 2 - 4, 2);
+    c.fillRect(size - inset - 3.5, inset + 2, 2, size - inset * 2 - 4);
+    // Inner gloss pane.
+    c.fillStyle = "rgba(255, 255, 255, 0.13)";
+    roundRectPath(c, size * 0.22, size * 0.22, size * 0.56, size * 0.34, 3);
+    c.fill();
+    c.restore();
     c.strokeStyle = "rgba(0, 0, 0, 0.35)";
-    c.strokeRect(x * size + 0.5, y * size + 0.5, size - 1, size - 1);
-    // small highlight to give the block a little depth
-    c.fillStyle = "rgba(255, 255, 255, 0.18)";
-    c.fillRect(x * size, y * size, size, size * 0.3);
+    c.strokeRect(px + 0.5, py + 0.5, size - 1, size - 1);
   }
 
   function drawMatrix(c, matrix, ox, oy, size) {
@@ -325,9 +375,16 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     return gy;
   }
 
+  let wellGradCache = null;
   function draw() {
-    // well background
-    ctx.fillStyle = "#11142a";
+    // well background: vertical gradient
+    if (!wellGradCache) {
+      wellGradCache = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      wellGradCache.addColorStop(0, "#181e42");
+      wellGradCache.addColorStop(0.6, "#11142a");
+      wellGradCache.addColorStop(1, "#0a0d20");
+    }
+    ctx.fillStyle = wellGradCache;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     // faint grid
     ctx.strokeStyle = "rgba(232, 234, 246, 0.06)";
@@ -353,8 +410,11 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
       ctx.globalAlpha = 1;
       drawMatrix(ctx, p.matrix, p.x, p.y, BLOCK);
     }
-    // next-piece preview
-    nextCtx.fillStyle = "#11142a";
+    // next-piece preview (matching gradient background)
+    const nextGrad = nextCtx.createLinearGradient(0, 0, 0, nextCanvas.height);
+    nextGrad.addColorStop(0, "#181e42");
+    nextGrad.addColorStop(1, "#0d1024");
+    nextCtx.fillStyle = nextGrad;
     nextCtx.fillRect(0, 0, nextCanvas.width, nextCanvas.height);
     if (game.nextKey) {
       const m = SHAPES[game.nextKey];

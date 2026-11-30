@@ -278,6 +278,39 @@ function spawnObstacle(speed) {
    phase: "ready" -> "running" -> "over" (then back to "running")
    --------------------------------------------------------------------- */
 
+// --- Visual-only dust particles kicked up while running ---
+const dustParticles = [];
+function spawnDust() {
+  if (phase !== "running" || paused || !runner.grounded) return;
+  if (Math.random() > 0.45) return;
+  dustParticles.push({
+    x: RUNNER_X + 4 + Math.random() * 10,
+    y: GROUND_Y - 2,
+    vx: -(40 + Math.random() * 70),
+    vy: -(15 + Math.random() * 45),
+    life: 0.45 + Math.random() * 0.3,
+    max: 0.75,
+    r: 2 + Math.random() * 3.5,
+  });
+}
+function tickDust(dt) {
+  spawnDust();
+  for (let i = dustParticles.length - 1; i >= 0; i--) {
+    const p = dustParticles[i];
+    p.life -= dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy -= 30 * dt;
+    if (p.life <= 0) dustParticles.splice(i, 1);
+  }
+  if (dustParticles.length > 40) dustParticles.splice(0, dustParticles.length - 40);
+}
+// Static starfield (visual only, fixed positions).
+const STARS = [];
+for (let si = 0; si < 70; si++) {
+  STARS.push({ x: Math.random() * 800, y: Math.random() * 170, r: Math.random() * 1.4 + 0.4, tw: Math.random() * Math.PI * 2 });
+}
+
 let phase = "ready";
 let paused = false;
 let speed = START_SPEED;
@@ -382,6 +415,7 @@ function update(dt) {
   }
   runner.ducking = runner.grounded && ducking;
   runner.runPhase += dt * (6 + speed / 55);
+  tickDust(dt); // visual only
 
   // --- obstacles ---
   spawnTimer -= dt;
@@ -423,22 +457,83 @@ function boxesOverlap(a, b) {
    7. Rendering
    --------------------------------------------------------------------- */
 
+let skyGradCache = null;
 function drawBackground() {
-  // Distant skyline silhouettes drifting slowly (parallax).
+  // Gradient sky (cached).
+  if (!skyGradCache) {
+    skyGradCache = ctx.createLinearGradient(0, 0, 0, VIEW_H);
+    skyGradCache.addColorStop(0, "#1b2350");
+    skyGradCache.addColorStop(0.55, "#12173a");
+    skyGradCache.addColorStop(1, "#0e1230");
+  }
+  ctx.fillStyle = skyGradCache;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  // Stars with a gentle twinkle.
+  const tNow = performance.now() / 900;
+  for (const s of STARS) {
+    ctx.save();
+    ctx.globalAlpha = 0.35 + 0.4 * (0.5 + 0.5 * Math.sin(tNow + s.tw));
+    ctx.fillStyle = "#dfe6ff";
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  // Moon with a soft halo.
+  ctx.save();
+  ctx.shadowColor = "rgba(255,243,196,0.7)";
+  ctx.shadowBlur = 24;
+  ctx.fillStyle = "#fff3c4";
+  ctx.beginPath();
+  ctx.arc(VIEW_W - 110, 52, 20, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // Parallax layer 1 (slowest): distant skyline.
+  ctx.fillStyle = "#171e47";
+  const off1 = (distancePx * 0.12) % 200;
+  for (let x = -off1; x < VIEW_W; x += 200) {
+    ctx.fillRect(x + 8, GROUND_Y - 132, 58, 132);
+    ctx.fillRect(x + 84, GROUND_Y - 96, 44, 96);
+    ctx.fillRect(x + 142, GROUND_Y - 114, 28, 114);
+  }
+  // Parallax layer 2: nearer skyline with lit windows.
   ctx.fillStyle = "#12173a";
   const offset = (distancePx * 0.25) % 160;
   for (let x = -offset; x < VIEW_W; x += 160) {
     ctx.fillRect(x + 10, GROUND_Y - 120, 52, 120);
     ctx.fillRect(x + 78, GROUND_Y - 88, 40, 88);
     ctx.fillRect(x + 128, GROUND_Y - 104, 24, 104);
+    ctx.fillStyle = "rgba(255,213,79,0.5)";
+    ctx.fillRect(x + 20, GROUND_Y - 100, 5, 6);
+    ctx.fillRect(x + 38, GROUND_Y - 78, 5, 6);
+    ctx.fillRect(x + 88, GROUND_Y - 66, 5, 6);
+    ctx.fillStyle = "#12173a";
+  }
+  // Parallax layer 3 (fastest): low foreground silhouettes.
+  ctx.fillStyle = "rgba(8,10,24,0.55)";
+  const off3 = (distancePx * 0.55) % 120;
+  for (let x = -off3; x < VIEW_W; x += 120) {
+    ctx.fillRect(x + 16, GROUND_Y - 26, 34, 26);
+    ctx.fillRect(x + 74, GROUND_Y - 18, 22, 18);
   }
 }
 
+let groundGradCache = null;
 function drawGround() {
-  ctx.fillStyle = "#1b2148";
+  if (!groundGradCache) {
+    groundGradCache = ctx.createLinearGradient(0, GROUND_Y, 0, VIEW_H);
+    groundGradCache.addColorStop(0, "#232a5c");
+    groundGradCache.addColorStop(0.25, "#1b2148");
+    groundGradCache.addColorStop(1, "#11142e");
+  }
+  ctx.fillStyle = groundGradCache;
   ctx.fillRect(0, GROUND_Y, VIEW_W, VIEW_H - GROUND_Y);
+  ctx.save();
+  ctx.shadowColor = "rgba(255,213,79,0.65)";
+  ctx.shadowBlur = 8;
   ctx.fillStyle = "#ffd54f";
   ctx.fillRect(0, GROUND_Y, VIEW_W, 3);
+  ctx.restore();
   // Scrolling ground ticks.
   ctx.fillStyle = "#39406e";
   const offset = distancePx % 48;
@@ -491,34 +586,92 @@ function drawRunner() {
 
 // Body + head at an (x, y) top-left with the given total height.
 function drawRunnerBody(x, y, h, ducking) {
-  // Torso.
-  ctx.fillStyle = "#4fc3f7";
+  // Torso: rounded, gradient-shaded.
   const torsoH = Math.max(10, h - 16);
-  ctx.fillRect(x + 4, y + (h - torsoH), RUNNER_W - 8, torsoH);
-  // Head: a circle perched at the top, pushed forward when ducking.
-  ctx.fillStyle = "#ffd54f";
+  const tg = ctx.createLinearGradient(0, y, 0, y + h);
+  tg.addColorStop(0, "#81d4fa");
+  tg.addColorStop(0.55, "#4fc3f7");
+  tg.addColorStop(1, "#0288d1");
+  ctx.fillStyle = tg;
+  roundRectPathS(x + 4, y + (h - torsoH), RUNNER_W - 8, torsoH, 5);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.35)";
+  roundRectPathS(x + 7, y + (h - torsoH) + 2, RUNNER_W - 14, 4, 2);
+  ctx.fill();
+  // Head: glossy circle perched at the top, pushed forward when ducking.
   const headR = 8;
   const headX = x + RUNNER_W / 2 + (ducking ? 5 : 0);
   const headY = y + headR - 1;
+  const hg = ctx.createRadialGradient(headX - 2, headY - 3, 1, headX, headY, headR);
+  hg.addColorStop(0, "#fff8d6");
+  hg.addColorStop(0.6, "#ffd54f");
+  hg.addColorStop(1, "#e6a817");
+  ctx.fillStyle = hg;
   ctx.beginPath();
   ctx.arc(headX, headY, headR, 0, Math.PI * 2);
   ctx.fill();
+  // Eye.
+  ctx.fillStyle = "#263238";
+  ctx.beginPath();
+  ctx.arc(headX + 3, headY - 1, 1.6, 0, Math.PI * 2);
+  ctx.fill();
 }
 
+function roundRectPathS(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
 function drawObstacles() {
   for (const ob of obstacles) {
     const b = obstacleBox(ob);
     if (ob.kind === "block") {
-      ctx.fillStyle = "#ef5350";
-      ctx.fillRect(b.x, b.y, b.w, b.h);
-      ctx.fillStyle = "#b71c1c";
-      ctx.fillRect(b.x, b.y, b.w, 5);
-    } else {
-      ctx.fillStyle = "#ab47bc";
-      ctx.fillRect(b.x, b.y, b.w, b.h);
-      ctx.fillStyle = "#6a1b9a";
+      const g = ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
+      g.addColorStop(0, "#ff8a80");
+      g.addColorStop(0.5, "#ef5350");
+      g.addColorStop(1, "#c62828");
+      ctx.fillStyle = g;
+      roundRectPathS(b.x, b.y, b.w, b.h, 4);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.35)";
+      roundRectPathS(b.x + 3, b.y + 2, b.w - 6, 5, 2);
+      ctx.fill();
+      ctx.fillStyle = "#7f1010";
       ctx.fillRect(b.x, b.y + b.h - 4, b.w, 4);
+    } else {
+      const g = ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
+      g.addColorStop(0, "#ce93d8");
+      g.addColorStop(0.5, "#ab47bc");
+      g.addColorStop(1, "#7b1fa2");
+      ctx.fillStyle = g;
+      roundRectPathS(b.x, b.y, b.w, b.h, 4);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.35)";
+      roundRectPathS(b.x + 3, b.y + 2, b.w - 6, 4, 2);
+      ctx.fill();
+      ctx.fillStyle = "#4a1063";
+      ctx.fillRect(b.x, b.y + b.h - 4, b.w, 4);
+      // Support struts down toward the ground for readability.
+      ctx.fillStyle = "rgba(171,71,188,0.35)";
+      ctx.fillRect(b.x + 3, b.y + b.h, 3, GROUND_Y - (b.y + b.h));
+      ctx.fillRect(b.x + b.w - 6, b.y + b.h, 3, GROUND_Y - (b.y + b.h));
     }
+  }
+}
+function drawDust() {
+  for (const p of dustParticles) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, (p.life / p.max)) * 0.5;
+    ctx.fillStyle = "#c9bfa8";
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 }
 
@@ -550,7 +703,19 @@ function render() {
   ctx.clearRect(0, 0, VIEW_W, VIEW_H);
   drawBackground();
   drawGround();
+  drawDust();
   drawObstacles();
+  // Soft contact shadow under the runner (shrinks as it jumps).
+  if (phase !== "over") {
+    const shScale = Math.max(0.35, 1 - runner.y / 220);
+    ctx.save();
+    ctx.globalAlpha = 0.35 * shScale;
+    ctx.fillStyle = "#000000";
+    ctx.beginPath();
+    ctx.ellipse(RUNNER_X + RUNNER_W / 2, GROUND_Y + 7, 18 * shScale, 4.5 * shScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
   drawRunner();
   drawHud();
   if (milestoneTimer > 0 && phase === "running" && !paused) {

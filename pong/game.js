@@ -64,6 +64,7 @@ const leftPaddle = makePaddle(PADDLE_MARGIN);
 const rightPaddle = makePaddle(WIDTH - PADDLE_MARGIN - PADDLE_WIDTH);
 const ball = { x: WIDTH / 2, y: HEIGHT / 2, vx: 0, vy: 0, speed: BALL_START_SPEED };
 
+const ballTrail = []; // visual only: recent ball positions for a glow trail
 const state = {
   phase: 'menu',        // 'menu' | 'serve' | 'play' | 'over'
   mode: 'ai',           // 'ai' | '2p'
@@ -218,6 +219,7 @@ function restart() {
 }
 
 function beginServe() {
+  ballTrail.length = 0;
   ball.x = WIDTH / 2;
   ball.y = HEIGHT / 2;
   ball.vx = 0;
@@ -316,6 +318,8 @@ function bounceOffPaddle(paddle, direction) {
 function updateBall(dt) {
   ball.x += ball.vx * dt;
   ball.y += ball.vy * dt;
+  ballTrail.push({ x: ball.x, y: ball.y });
+  if (ballTrail.length > 16) ballTrail.shift();
 
   // Top and bottom walls.
   if (ball.y < BALL_RADIUS) {
@@ -368,12 +372,59 @@ function drawText(text, x, y, size, color, align) {
   ctx.fillText(text, x, y);
 }
 
+let courtGradCache = null;
+function roundRectPath(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function drawPaddle(paddle, baseColor, glowColor) {
+  const top = paddle.y - paddle.height / 2;
+  ctx.save();
+  ctx.shadowColor = glowColor;
+  ctx.shadowBlur = 14;
+  const g = ctx.createLinearGradient(paddle.x, top, paddle.x + paddle.width, top);
+  g.addColorStop(0, baseColor);
+  g.addColorStop(0.5, '#ffffff');
+  g.addColorStop(1, baseColor);
+  ctx.fillStyle = g;
+  roundRectPath(paddle.x, top, paddle.width, paddle.height, 6);
+  ctx.fill();
+  ctx.restore();
+}
+
 function render() {
-  // Court.
-  ctx.fillStyle = COLOR_BG;
+  // Court: vertical gradient + faint centre glow.
+  if (!courtGradCache) {
+    courtGradCache = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+    courtGradCache.addColorStop(0, '#161c44');
+    courtGradCache.addColorStop(0.55, COLOR_BG);
+    courtGradCache.addColorStop(1, '#090c22');
+  }
+  ctx.fillStyle = courtGradCache;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  const centreGlow = ctx.createRadialGradient(WIDTH / 2, HEIGHT / 2, 20, WIDTH / 2, HEIGHT / 2, 300);
+  centreGlow.addColorStop(0, 'rgba(120,140,255,0.10)');
+  centreGlow.addColorStop(1, 'rgba(120,140,255,0)');
+  ctx.fillStyle = centreGlow;
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-  // Centre line.
+  // Centre circle.
+  ctx.strokeStyle = 'rgba(232, 234, 246, 0.14)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(WIDTH / 2, HEIGHT / 2, 64, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Centre line: glowing dashed line.
+  ctx.save();
+  ctx.shadowColor = 'rgba(159,195,255,0.6)';
+  ctx.shadowBlur = 6;
   ctx.strokeStyle = COLOR_LINE;
   ctx.lineWidth = 3;
   ctx.setLineDash([10, 14]);
@@ -381,26 +432,50 @@ function render() {
   ctx.moveTo(WIDTH / 2, 0);
   ctx.lineTo(WIDTH / 2, HEIGHT);
   ctx.stroke();
+  ctx.restore();
   ctx.setLineDash([]);
 
-  // Scores.
+  // Scores (large, softly translucent so they sit in the court).
+  ctx.save();
+  ctx.globalAlpha = 0.9;
   drawText(String(state.leftScore), WIDTH / 2 - 60, 48, 44, COLOR_TEXT);
   drawText(String(state.rightScore), WIDTH / 2 + 60, 48, COLOR_TEXT);
+  ctx.restore();
 
-  // Paddles.
-  ctx.fillStyle = COLOR_PADDLE;
-  ctx.fillRect(leftPaddle.x, leftPaddle.y - leftPaddle.height / 2,
-               leftPaddle.width, leftPaddle.height);
-  ctx.fillStyle = state.mode === 'ai' ? COLOR_PADDLE_AI : COLOR_PADDLE;
-  ctx.fillRect(rightPaddle.x, rightPaddle.y - rightPaddle.height / 2,
-               rightPaddle.width, rightPaddle.height);
+  // Ball trail (fading ghosts, only mid-rally).
+  if (state.phase === 'play') {
+    for (let ti = 0; ti < ballTrail.length; ti++) {
+      const tp = ballTrail[ti];
+      const tf = ti / Math.max(1, ballTrail.length);
+      ctx.save();
+      ctx.globalAlpha = tf * 0.30;
+      ctx.fillStyle = COLOR_GOLD;
+      ctx.beginPath();
+      ctx.arc(tp.x, tp.y, BALL_RADIUS * (0.3 + 0.65 * tf), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
 
-  // Ball (hidden on the menu, parked at centre during a serve).
+  // Paddles: rounded, gradient-shaded, glowing.
+  drawPaddle(leftPaddle, '#c9cfef', 'rgba(232,234,246,0.55)');
+  drawPaddle(rightPaddle, state.mode === 'ai' ? '#7fb0ff' : '#c9cfef',
+             state.mode === 'ai' ? 'rgba(127,176,255,0.6)' : 'rgba(232,234,246,0.55)');
+
+  // Ball (hidden on the menu, parked at centre during a serve): glowing.
   if (state.phase !== 'menu') {
-    ctx.fillStyle = COLOR_BALL;
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,213,79,0.85)';
+    ctx.shadowBlur = 18;
+    const bg2 = ctx.createRadialGradient(ball.x - 2, ball.y - 3, 1, ball.x, ball.y, BALL_RADIUS);
+    bg2.addColorStop(0, '#fff8d6');
+    bg2.addColorStop(0.55, COLOR_BALL);
+    bg2.addColorStop(1, '#e6a817');
+    ctx.fillStyle = bg2;
     ctx.beginPath();
     ctx.arc(ball.x, ball.y, BALL_RADIUS, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
   // Phase messages.

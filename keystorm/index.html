@@ -8,7 +8,10 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     font-family: "Segoe UI", system-ui, sans-serif;
-    background: #0b0e1a;
+    background:
+      radial-gradient(900px 500px at 50% -10%, rgba(41, 98, 255, 0.28), transparent 60%),
+      radial-gradient(700px 400px at 90% 110%, rgba(105, 240, 174, 0.06), transparent 60%),
+      linear-gradient(160deg, #101a33 0%, #0b0e1a 55%, #070912 100%);
     color: #e8eaf6;
     min-height: 100vh;
     display: flex;
@@ -54,10 +57,18 @@
   .play {
     position: absolute;
     inset: 0;
-    background: #10142a;
-    border: 1px solid #262e52;
-    border-radius: 10px;
+    /* Night-sky stage: faint star specks over a deep blue gradient. */
+    background:
+      radial-gradient(2px 2px at 12% 22%, rgba(255, 255, 255, 0.5), transparent 60%),
+      radial-gradient(1.5px 1.5px at 68% 14%, rgba(255, 255, 255, 0.4), transparent 60%),
+      radial-gradient(2px 2px at 84% 38%, rgba(255, 255, 255, 0.35), transparent 60%),
+      radial-gradient(1.5px 1.5px at 34% 55%, rgba(255, 255, 255, 0.3), transparent 60%),
+      radial-gradient(2px 2px at 52% 78%, rgba(255, 255, 255, 0.25), transparent 60%),
+      linear-gradient(180deg, #141c3d 0%, #10142a 55%, #0a0d20 100%);
+    border: 1px solid #39406e;
+    border-radius: 14px;
     overflow: hidden;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 -30px 50px rgba(0, 0, 0, 0.35);
   }
   .play.flash { box-shadow: inset 0 0 0 4px #ef5350, inset 0 0 34px rgba(239, 83, 80, 0.55); }
   .word {
@@ -69,17 +80,35 @@
     font-weight: 700;
     letter-spacing: 1px;
     color: #e8eaf6;
-    background: rgba(38, 46, 82, 0.85);
-    border: 1px solid #39406e;
-    border-radius: 6px;
-    padding: 3px 8px;
+    /* Falling-word pill. */
+    background: linear-gradient(180deg, rgba(62, 76, 130, 0.95), rgba(32, 40, 76, 0.95));
+    border: 1px solid #55619c;
+    border-radius: 999px;
+    padding: 4px 13px 5px;
     white-space: nowrap;
     user-select: none;
+    box-shadow: 0 5px 12px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+    transition: box-shadow 0.15s ease, border-color 0.15s ease, background 0.15s ease;
   }
-  .word.targeted { border-color: #ffd54f; }
-  .word .done { color: #69f0ae; }
-  .word .next { color: #ffd54f; text-decoration: underline; }
-  .word.shake { animation: shake 0.22s ease; border-color: #ef5350; }
+  /* Pill tint by word length (tier class added in JS at spawn). */
+  .word.tier-short { border-color: #2e8f7a; background: linear-gradient(180deg, rgba(35, 110, 96, 0.95), rgba(20, 66, 58, 0.95)); }
+  .word.tier-mid   { border-color: #55619c; }
+  .word.tier-long  { border-color: #8e5aa8; background: linear-gradient(180deg, rgba(94, 58, 130, 0.95), rgba(52, 32, 80, 0.95)); }
+  .word.targeted {
+    border-color: #ffd54f;
+    background: linear-gradient(180deg, rgba(122, 96, 22, 0.97), rgba(74, 58, 14, 0.97));
+    box-shadow: 0 0 0 1px rgba(255, 213, 79, 0.8), 0 0 20px rgba(255, 213, 79, 0.55), 0 6px 14px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+    z-index: 3;
+  }
+  .word .done { color: #69f0ae; text-shadow: 0 0 8px rgba(105, 240, 174, 0.75); }
+  .word .next {
+    color: #ffe082;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-shadow: 0 0 10px rgba(255, 213, 79, 0.9);
+  }
+  .word.shake { animation: shake 0.22s ease; border-color: #ef5350; box-shadow: 0 0 14px rgba(239, 83, 80, 0.6), 0 5px 12px rgba(0, 0, 0, 0.45); }
   @keyframes shake {
     0%, 100% { margin-left: 0; }
     25% { margin-left: -5px; }
@@ -87,12 +116,13 @@
   }
   .popup {
     position: absolute;
-    font-weight: 700;
-    color: #ffd54f;
-    font-size: 1rem;
+    font-weight: 800;
+    color: #ffe082;
+    font-size: 1.1rem;
     pointer-events: none;
     animation: rise 0.8s ease-out forwards;
     user-select: none;
+    text-shadow: 0 0 12px rgba(255, 213, 79, 0.8), 0 2px 4px rgba(0, 0, 0, 0.6);
   }
   @keyframes rise {
     from { opacity: 1; transform: translateY(0); }
@@ -103,7 +133,8 @@
     left: 0;
     right: 0;
     bottom: 26px;
-    border-top: 1px dashed rgba(239, 83, 80, 0.5);
+    border-top: 2px dashed rgba(239, 83, 80, 0.75);
+    box-shadow: 0 -6px 18px rgba(239, 83, 80, 0.22), 0 1px 6px rgba(239, 83, 80, 0.4);
     pointer-events: none;
   }
   .overlay {
@@ -124,7 +155,7 @@
   .overlay h2 { font-size: 1.8rem; color: #ffd54f; }
   .overlay p { color: #b8bedd; line-height: 1.6; white-space: pre-line; }
   .overlay button {
-    background: #ffd54f;
+    background: linear-gradient(180deg, #ffe082, #ffd54f 55%, #f9a825);
     color: #141414;
     border: none;
     font-weight: 700;
@@ -132,8 +163,10 @@
     padding: 10px 26px;
     border-radius: 8px;
     cursor: pointer;
+    box-shadow: 0 3px 10px rgba(255, 213, 79, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+    transition: transform 0.12s ease, filter 0.12s ease;
   }
-  .overlay button:hover { background: #ffca28; }
+  .overlay button:hover { filter: brightness(1.06); transform: translateY(-1px); }
   .controls {
     margin-top: 16px;
     color: #9fa8c9;
@@ -144,6 +177,8 @@
   }
   .controls b { color: #e8eaf6; }
 </style>
+  <link rel="stylesheet" href="../shared/arcade.css">
+  <link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
 </head>
 <body>
   <div class="topbar"><a href="../">← Back to 1915 Arcade</a></div>
@@ -177,5 +212,6 @@ Click Start (or press any key) and start typing!</p>
   </p>
 
   <script src="game.js"></script>
+  <script src="../shared/arcade.js" defer></script>
 </body>
 </html>

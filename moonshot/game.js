@@ -68,6 +68,18 @@
   var overlayTextEl = document.getElementById("overlay-text");
   var overlayBtn = document.getElementById("overlay-btn");
 
+  // Cached gradients (created once, reused every frame) and a
+  // visual-only clock in seconds, driven by the rAF timestamp.
+  var SKY_GRADIENT = ctx.createLinearGradient(0, 0, 0, H);
+  SKY_GRADIENT.addColorStop(0, "#05060f");
+  SKY_GRADIENT.addColorStop(0.6, "#0d1330");
+  SKY_GRADIENT.addColorStop(1, "#1c2342");
+  var GROUND_GRADIENT = ctx.createLinearGradient(0, 330, 0, H);
+  GROUND_GRADIENT.addColorStop(0, "#39466e");
+  GROUND_GRADIENT.addColorStop(0.25, "#232a47");
+  GROUND_GRADIENT.addColorStop(1, "#12172b");
+  var visNow = 0;
+
   // ------------------------------------------------------------------
   // State
   // ------------------------------------------------------------------
@@ -87,7 +99,9 @@
     padX: 0,              // left edge of the landing pad
     padY: 0,              // surface height of the pad
     padW: PAD_W_BASE,
-    stars: [],            // [{ x, y, r }] background starfield
+    stars: [],            // [{ x, y, r, phase }] background starfield
+    sparks: [],           // visual-only exhaust particles
+    endVis: -1,           // visNow when the level ended (wreck animation)
     fireMain: false,      // thrusters firing this frame (for drawing)
     fireLeft: false,
     fireRight: false,
@@ -149,7 +163,9 @@
       S.stars.push({
         x: Math.random() * W,
         y: Math.random() * 330,
-        r: Math.random() < 0.18 ? 1.8 : 1
+        r: Math.random() < 0.18 ? 1.8 : 1,
+        phase: Math.random() * Math.PI * 2,
+        speed: 1.2 + Math.random() * 2.8
       });
     }
 
@@ -164,6 +180,8 @@
     S.fuel = startFuel();
     S.time = 0;
     S.endAt = -1;
+    S.endVis = -1;
+    S.sparks = [];
     S.fireMain = S.fireLeft = S.fireRight = false;
   }
 
@@ -250,6 +268,7 @@
   function crash(reason) {
     S.mode = "over";
     S.endAt = S.time;
+    S.endVis = visNow;
     recordBest();
     showOverlay(
       "Crashed!",
@@ -293,6 +312,30 @@
     }
     if (S.fuel < 0) S.fuel = 0;
 
+    // Visual only: exhaust sparks from whichever thrusters are firing.
+    if (S.fireMain && Math.random() < 0.85) {
+      S.sparks.push({ x: S.x + (Math.random() - 0.5) * 6, y: S.y + 12,
+        vx: (Math.random() - 0.5) * 22, vy: 80 + Math.random() * 55,
+        life: 0.3 + Math.random() * 0.2, maxLife: 0.5, r: 1 + Math.random() * 1.6 });
+    }
+    if (S.fireLeft && Math.random() < 0.5) {
+      S.sparks.push({ x: S.x - 12, y: S.y + 4, vx: -70 - Math.random() * 40,
+        vy: (Math.random() - 0.5) * 20, life: 0.22 + Math.random() * 0.15,
+        maxLife: 0.37, r: 1 + Math.random() * 1.3 });
+    }
+    if (S.fireRight && Math.random() < 0.5) {
+      S.sparks.push({ x: S.x + 12, y: S.y + 4, vx: 70 + Math.random() * 40,
+        vy: (Math.random() - 0.5) * 20, life: 0.22 + Math.random() * 0.15,
+        maxLife: 0.37, r: 1 + Math.random() * 1.3 });
+    }
+    for (var si = S.sparks.length - 1; si >= 0; si--) {
+      var sp = S.sparks[si];
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.life -= dt;
+      if (sp.life <= 0) S.sparks.splice(si, 1);
+    }
+
     S.x += S.vx * dt;
     S.y += S.vy * dt;
 
@@ -323,23 +366,46 @@
   // Rendering
   // ------------------------------------------------------------------
   function draw() {
-    // Night sky.
-    var sky = ctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, "#070912");
-    sky.addColorStop(1, "#141a30");
-    ctx.fillStyle = sky;
+    // Night sky (cached gradient).
+    ctx.fillStyle = SKY_GRADIENT;
     ctx.fillRect(0, 0, W, H);
 
-    // Stars.
+    // A pale ringed planet hanging in the upper sky.
+    ctx.save();
+    ctx.shadowColor = "#8fa8e8";
+    ctx.shadowBlur = 24;
+    ctx.fillStyle = "#aebadd";
+    ctx.beginPath();
+    ctx.arc(W - 92, 66, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "rgba(90, 102, 140, 0.5)";
+    ctx.beginPath();
+    ctx.arc(W - 102, 58, 6, 0, Math.PI * 2);
+    ctx.arc(W - 82, 76, 4.5, 0, Math.PI * 2);
+    ctx.arc(W - 88, 50, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(190, 200, 235, 0.55)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(W - 92, 66, 44, 11, -0.32, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+
+    // Stars — round, twinkling on their own phases.
     ctx.fillStyle = "#cfd6f4";
     for (var i = 0; i < S.stars.length; i++) {
       var st = S.stars[i];
-      ctx.globalAlpha = st.r > 1 ? 0.95 : 0.55;
-      ctx.fillRect(st.x, st.y, st.r, st.r);
+      var tw = 0.68 + 0.32 * Math.sin(visNow * st.speed + st.phase);
+      ctx.globalAlpha = (st.r > 1 ? 0.95 : 0.55) * tw;
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.globalAlpha = 1;
 
     drawTerrain();
+    drawSparks();
     drawLander();
 
     if (S.paused) {
@@ -355,8 +421,25 @@
     syncHud();
   }
 
+  function drawSparks() {
+    if (!S.sparks.length) return;
+    ctx.save();
+    ctx.shadowColor = "#ff9a3d";
+    ctx.shadowBlur = 6;
+    ctx.fillStyle = "#ffb74d";
+    for (var i = 0; i < S.sparks.length; i++) {
+      var sp = S.sparks[i];
+      ctx.globalAlpha = Math.max(0, sp.life / sp.maxLife);
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
   function drawTerrain() {
-    // Filled silhouette.
+    // Filled silhouette with a vertical rock gradient (cached).
     ctx.beginPath();
     ctx.moveTo(0, H);
     for (var i = 0; i < S.terrain.length; i++) {
@@ -364,40 +447,63 @@
     }
     ctx.lineTo(W, H);
     ctx.closePath();
-    ctx.fillStyle = "#232a47";
+    ctx.fillStyle = GROUND_GRADIENT;
     ctx.fill();
-    ctx.strokeStyle = "#4a5578";
+    ctx.strokeStyle = "#5d6c96";
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // The pad, drawn over the silhouette in green with gold posts.
-    ctx.strokeStyle = "#66bb6a";
+    // The pad: a glowing green deck with blinking gold beacons.
+    ctx.save();
+    ctx.shadowColor = "#66bb6a";
+    ctx.shadowBlur = 10;
+    ctx.strokeStyle = "#7ed47f";
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(S.padX, S.padY);
     ctx.lineTo(S.padX + S.padW, S.padY);
     ctx.stroke();
-    ctx.fillStyle = "#ffd54f";
+    ctx.restore();
+    var beaconOn = Math.sin(visNow * 5) > 0;
+    ctx.fillStyle = beaconOn ? "#ffe082" : "#c79a2e";
+    ctx.save();
+    if (beaconOn) { ctx.shadowColor = "#ffd54f"; ctx.shadowBlur = 10; }
     ctx.fillRect(S.padX - 2, S.padY - 2, 4, 10);
     ctx.fillRect(S.padX + S.padW - 2, S.padY - 2, 4, 10);
+    ctx.restore();
     ctx.lineWidth = 1;
   }
 
   function drawLander() {
     if (S.mode === "over") {
-      // Wreck: a burst of debris where the lander came apart.
+      // Wreck: an expanding, fading burst of debris and a glow flash
+      // where the lander came apart, animated off the visual clock.
+      var age = S.endVis >= 0 ? visNow - S.endVis : 0;
+      var spread = Math.min(1, age / 0.7);
+      var fade = Math.max(0, 1 - age / 1.4);
       ctx.save();
       ctx.translate(S.x, S.y + 6);
+      if (fade > 0) {
+        ctx.globalAlpha = fade * 0.55;
+        ctx.fillStyle = "#ffb74d";
+        ctx.beginPath();
+        ctx.arc(0, 0, 10 + spread * 26, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = fade;
+      }
       ctx.strokeStyle = "#ff7043";
       ctx.lineWidth = 2;
       for (var i = 0; i < 8; i++) {
         var a = (i / 8) * Math.PI * 2;
+        var inner = 5 + spread * 10;
+        var outer = inner + 13;
         ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * 5, Math.sin(a) * 5);
-        ctx.lineTo(Math.cos(a) * 18, Math.sin(a) * 18);
+        ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+        ctx.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
         ctx.stroke();
       }
       ctx.restore();
+      ctx.globalAlpha = 1;
       return;
     }
 
@@ -407,6 +513,9 @@
     // Flames first, so the body draws over their roots. The main flame
     // flickers; side flames point away from the burn direction.
     if (S.mode === "playing" && !S.paused) {
+      ctx.save();
+      ctx.shadowColor = "#ff7043";
+      ctx.shadowBlur = 12;
       ctx.fillStyle = "#ff7043";
       if (S.fireMain) {
         var flame = 16 + Math.random() * 12;
@@ -441,6 +550,7 @@
         ctx.closePath();
         ctx.fill();
       }
+      ctx.restore();
     }
 
     // Legs.
@@ -457,15 +567,29 @@
     ctx.lineTo(FOOT_SPAN + 3, LANDER_BOTTOM);
     ctx.stroke();
 
-    // Body — a gold wedge with a window.
+    // Body — a rounded gold capsule with shading and a window.
     ctx.fillStyle = "#ffd54f";
     ctx.beginPath();
     ctx.moveTo(0, -14);
-    ctx.lineTo(11, 2);
-    ctx.lineTo(8, 9);
-    ctx.lineTo(-8, 9);
-    ctx.lineTo(-11, 2);
+    ctx.quadraticCurveTo(10, -13, 11, 1);
+    ctx.quadraticCurveTo(11.5, 7, 7, 9);
+    ctx.lineTo(-7, 9);
+    ctx.quadraticCurveTo(-11.5, 7, -11, 1);
+    ctx.quadraticCurveTo(-10, -13, 0, -14);
     ctx.closePath();
+    ctx.fill();
+    // Shaded lower hull + a bright top sheen.
+    ctx.fillStyle = "rgba(160, 100, 10, 0.35)";
+    ctx.beginPath();
+    ctx.moveTo(-8, 9);
+    ctx.lineTo(8, 9);
+    ctx.lineTo(10, 3);
+    ctx.lineTo(-10, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+    ctx.beginPath();
+    ctx.ellipse(-3.5, -9, 4.5, 2.4, -0.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = "#10142a";
     ctx.beginPath();
@@ -474,6 +598,10 @@
     ctx.fillStyle = "#9fc3ff";
     ctx.beginPath();
     ctx.arc(0, -4, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+    ctx.beginPath();
+    ctx.arc(-0.9, -5, 0.9, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
@@ -505,6 +633,7 @@
     if (lastTs === null) lastTs = ts;
     var dt = Math.min((ts - lastTs) / 1000, 0.033);
     lastTs = ts;
+    visNow = ts / 1000;
     update(dt);
     draw();
     window.requestAnimationFrame(loop);

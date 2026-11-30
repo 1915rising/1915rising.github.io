@@ -172,6 +172,46 @@ const game = {
 // a floating "+points" label. Both live for well under a second.
 const brickFlashes = [];
 const floaters = [];
+const ballTrail = []; // visual only: recent ball positions for a glow trail
+
+// --- Visual helpers (rendering only) ---
+function shadeHex(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  const c = (v) => Math.max(0, Math.min(255, v + amt));
+  return "rgb(" + c((n >> 16) & 255) + "," + c((n >> 8) & 255) + "," + c(n & 255) + ")";
+}
+let bgGradCache = null;
+function bgGradient() {
+  if (!bgGradCache) {
+    bgGradCache = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+    bgGradCache.addColorStop(0, "#171d42");
+    bgGradCache.addColorStop(0.6, "#10142a");
+    bgGradCache.addColorStop(1, "#0a0d20");
+  }
+  return bgGradCache;
+}
+const brickGradCache = {};
+function brickGradient(color, y, h) {
+  let g = brickGradCache[color];
+  if (!g) {
+    g = ctx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, shadeHex(color, 55));
+    g.addColorStop(0.45, color);
+    g.addColorStop(1, shadeHex(color, -45));
+    brickGradCache[color] = g;
+  }
+  return g;
+}
+function roundRectPath(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
 
 function tickEffects(dt) {
   for (let i = brickFlashes.length - 1; i >= 0; i--) {
@@ -208,6 +248,7 @@ function ballSpeedForLevel(level) {
 
 // Park the ball on the paddle, waiting for a launch.
 function resetBall() {
+  ballTrail.length = 0;
   game.ball.speed = ballSpeedForLevel(game.level);
   game.ball.x = game.paddle.x + PADDLE_WIDTH / 2;
   game.ball.y = PADDLE_Y - BALL_RADIUS - 1;
@@ -377,6 +418,8 @@ function update(dt) {
 
   game.ball.x += game.ball.vx * dt;
   game.ball.y += game.ball.vy * dt;
+  ballTrail.push({ x: game.ball.x, y: game.ball.y });
+  if (ballTrail.length > 14) ballTrail.shift();
 
   bounceOffWalls();
   bounceOffPaddle();
@@ -390,12 +433,21 @@ function update(dt) {
 
 function draw() {
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
+  ctx.fillStyle = bgGradient();
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-  // Bricks
+  // Bricks: rounded, gradient-shaded, with a glossy top highlight.
   for (const brick of game.bricks) {
     if (!brick.alive) continue;
-    ctx.fillStyle = brick.color;
-    ctx.fillRect(brick.x, brick.y, brick.width, brick.height);
+    ctx.fillStyle = brickGradient(brick.color, brick.y, brick.height);
+    roundRectPath(brick.x, brick.y, brick.width, brick.height, 5);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.38)";
+    roundRectPath(brick.x + 3, brick.y + 2, brick.width - 6, 5, 2.5);
+    ctx.fill();
+    ctx.fillStyle = "rgba(0,0,0,0.18)";
+    roundRectPath(brick.x + 3, brick.y + brick.height - 5, brick.width - 6, 3, 1.5);
+    ctx.fill();
   }
 
   // Brick-break flashes
@@ -418,16 +470,50 @@ function draw() {
     ctx.restore();
   }
 
-  // Paddle
-  ctx.fillStyle = "#ffd54f";
-  ctx.fillRect(game.paddle.x, PADDLE_Y, PADDLE_WIDTH, PADDLE_HEIGHT);
+  // Ball trail (fading, shrinking ghosts)
+  for (let ti = 0; ti < ballTrail.length; ti++) {
+    const tp = ballTrail[ti];
+    const tf = ti / Math.max(1, ballTrail.length);
+    ctx.save();
+    ctx.globalAlpha = tf * 0.28;
+    ctx.fillStyle = "#9fc3ff";
+    ctx.beginPath();
+    ctx.arc(tp.x, tp.y, BALL_RADIUS * (0.35 + 0.6 * tf), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 
-  // Ball
+  // Paddle: glossy gold gradient, rounded, soft glow.
+  ctx.save();
+  ctx.shadowColor = "rgba(255,213,79,0.55)";
+  ctx.shadowBlur = 12;
+  const padGrad = ctx.createLinearGradient(0, PADDLE_Y, 0, PADDLE_Y + PADDLE_HEIGHT);
+  padGrad.addColorStop(0, "#fff3c4");
+  padGrad.addColorStop(0.45, "#ffd54f");
+  padGrad.addColorStop(1, "#e6a817");
+  ctx.fillStyle = padGrad;
+  roundRectPath(game.paddle.x, PADDLE_Y, PADDLE_WIDTH, PADDLE_HEIGHT, 6);
+  ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = "rgba(255,255,255,0.5)";
+  roundRectPath(game.paddle.x + 6, PADDLE_Y + 2, PADDLE_WIDTH - 12, 3, 1.5);
+  ctx.fill();
+
+  // Ball: glowing radial-gradient sphere.
+  ctx.save();
+  ctx.shadowColor = "rgba(232,234,246,0.9)";
+  ctx.shadowBlur = 16;
+  const ballGrad = ctx.createRadialGradient(
+    game.ball.x - 2, game.ball.y - 2, 1, game.ball.x, game.ball.y, BALL_RADIUS);
+  ballGrad.addColorStop(0, "#ffffff");
+  ballGrad.addColorStop(0.6, "#e8eaf6");
+  ballGrad.addColorStop(1, "#aeb6d8");
   ctx.beginPath();
   ctx.arc(game.ball.x, game.ball.y, BALL_RADIUS, 0, Math.PI * 2);
-  ctx.fillStyle = "#e8eaf6";
+  ctx.fillStyle = ballGrad;
   ctx.fill();
   ctx.closePath();
+  ctx.restore();
 
   // State overlays
   ctx.textAlign = "center";

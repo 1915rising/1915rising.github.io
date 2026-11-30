@@ -8,83 +8,81 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     font-family: "Segoe UI", system-ui, sans-serif;
-    background: #0b0e1a;
+    background:
+      radial-gradient(900px 480px at 15% -5%, rgba(88,101,242,.30), transparent 60%),
+      radial-gradient(800px 420px at 88% 0%, rgba(255,110,150,.14), transparent 55%),
+      radial-gradient(700px 500px at 50% 115%, rgba(38,198,218,.12), transparent 60%),
+      linear-gradient(180deg, #0d1124 0%, #0b0e1a 55%, #080a14 100%);
+    background-attachment: fixed;
     color: #e8eaf6;
     min-height: 100vh;
   }
-  header {
-    text-align: center;
-    padding: 48px 16px 8px;
-  }
+  header { text-align: center; padding: 56px 16px 8px; }
   header h1 {
-    font-size: 2.6rem;
-    letter-spacing: 2px;
-    color: #ffd54f;
-    text-shadow: 0 0 18px rgba(255, 213, 79, 0.35);
+    font-size: 3rem; letter-spacing: 3px; font-weight: 800;
+    background: linear-gradient(92deg, #ffe082 10%, #ffd54f 38%, #ff9f43 62%, #ffd54f 90%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 0 20px rgba(255, 213, 79, 0.35));
   }
-  header p { color: #9fa8c9; margin-top: 8px; font-size: 1.05rem; }
+  header p { color: #aab3d6; margin-top: 10px; font-size: 1.08rem; }
+  header .rule {
+    width: 120px; height: 3px; margin: 20px auto 0; border-radius: 3px;
+    background: linear-gradient(90deg, transparent, #ffd54f, transparent);
+  }
   h2.section {
-    max-width: 1020px;
-    margin: 34px auto 0;
-    padding: 0 20px;
-    font-size: 1.15rem;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-    color: #9fc3ff;
+    max-width: 1020px; margin: 38px auto 0; padding: 0 20px;
+    font-size: 1.15rem; letter-spacing: 2px; text-transform: uppercase; color: #9fc3ff;
+    display: flex; align-items: center; gap: 14px;
   }
+  h2.section::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, #33406e, transparent); }
   .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 20px;
-    max-width: 1020px;
-    margin: 18px auto;
-    padding: 0 20px 10px;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 20px; max-width: 1020px; margin: 18px auto; padding: 0 20px 10px;
   }
   .card {
-    background: #151a30;
-    border: 1px solid #262e52;
-    border-radius: 12px;
-    padding: 22px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+    --accent: #ffd54f;
+    position: relative; overflow: hidden;
+    background: linear-gradient(180deg, #171d38, #12172c);
+    border: 1px solid #262e52; border-radius: 14px; padding: 22px;
+    display: flex; flex-direction: column; gap: 10px;
+    transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
   }
+  .card::before {
+    content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+    background: linear-gradient(90deg, var(--accent), transparent 130%);
+  }
+  .card:hover {
+    transform: translateY(-4px);
+    border-color: var(--accent);
+    box-shadow: 0 14px 34px rgba(0,0,0,.5), 0 0 22px rgba(255,213,79,.10);
+  }
+  .grid .card:nth-child(3n+2) { --accent: #64b5f6; }
+  .grid .card:nth-child(3n)   { --accent: #81c784; }
+  .grid .card:nth-child(4n)   { --accent: #f06292; }
+  .grid .card:nth-child(5n)   { --accent: #4dd0e1; }
   .card h3 { font-size: 1.3rem; color: #fff; }
   .card .tag {
-    align-self: flex-start;
-    font-size: 0.72rem;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-    background: #262e52;
-    color: #9fc3ff;
-    border-radius: 20px;
-    padding: 3px 10px;
+    align-self: flex-start; font-size: 0.72rem; letter-spacing: 1px; text-transform: uppercase;
+    background: #232a4e; color: #9fc3ff; border: 1px solid #303a68; border-radius: 20px; padding: 3px 10px;
   }
-  .card p { color: #b8bedd; font-size: 0.95rem; line-height: 1.45; flex: 1; }
-  .card a {
-    text-align: center;
-    text-decoration: none;
-    font-weight: 600;
-    border-radius: 8px;
-    padding: 10px;
-  }
-  .play { background: #ffd54f; color: #141414; }
-  .play:hover { background: #ffca28; }
+  .card p { color: #b8bedd; font-size: 0.95rem; line-height: 1.5; flex: 1; }
+  .card a { text-align: center; text-decoration: none; font-weight: 700; border-radius: 9px; padding: 11px; transition: filter .12s ease, transform .12s ease; }
+  .play { background: linear-gradient(180deg, #ffe082, #ffd54f 55%, #f5c33b); color: #191204; box-shadow: 0 4px 14px rgba(255,213,79,.25); }
+  .play:hover { filter: brightness(1.06); transform: translateY(-1px); }
   .code { background: transparent; color: #9fc3ff; border: 1px solid #3a467a; }
   .code:hover { background: #1d2444; }
-  footer {
-    text-align: center;
-    color: #5f6890;
-    font-size: 0.85rem;
-    padding: 16px 16px 36px;
-  }
+  a:focus-visible { outline: 2px solid #ffd54f; outline-offset: 2px; }
+  footer { text-align: center; color: #5f6890; font-size: 0.85rem; padding: 20px 16px 40px; }
   footer a { color: #9fc3ff; }
+  @media (prefers-reduced-motion: reduce) { .card, .card a { transition: none; } }
 </style>
+  <link rel="icon" href="shared/favicon.svg" type="image/svg+xml">
 </head>
 <body>
   <header>
     <h1>1915 ARCADE</h1>
     <p>Free games, built from scratch. No downloads, no sign-ups — just play.</p>
+    <div class="rule"></div>
   </header>
 
   <h2 class="section">Play in your browser</h2>

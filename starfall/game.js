@@ -40,6 +40,22 @@ const ENEMY_BASE_SCORE = 100;
 
 const WAVE_BREAK_TIME = 2.2;  // seconds of calm between waves
 
+// Cached background gradient (created once, reused every frame).
+const SKY_GRADIENT = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+SKY_GRADIENT.addColorStop(0, '#04061a');
+SKY_GRADIENT.addColorStop(0.55, '#0a1230');
+SKY_GRADIENT.addColorStop(1, '#1b1040');
+
+// Cached nebula glows (static positions, created once).
+function makeNebula(x, y, r, rgb) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, `rgba(${rgb}, 0.20)`);
+  g.addColorStop(1, `rgba(${rgb}, 0)`);
+  return g;
+}
+const NEBULA_A = makeNebula(WIDTH * 0.82, HEIGHT * 0.2, 150, '91, 61, 240');
+const NEBULA_B = makeNebula(WIDTH * 0.12, HEIGHT * 0.72, 130, '30, 144, 200');
+
 const COLORS = {
   ship: '#7fd4ff',
   shipAccent: '#ffd75e',
@@ -179,6 +195,8 @@ function createStarfield(count) {
       speed: 18 + Math.random() * 55,
       radius: Math.random() < 0.85 ? 1 : 2,
       alpha: 0.3 + Math.random() * 0.7,
+      twinklePhase: Math.random() * Math.PI * 2,
+      twinkleSpeed: 1.5 + Math.random() * 3,
     });
   }
   return stars;
@@ -291,6 +309,20 @@ function updatePlayer(dt) {
   }
   // Keep the ship fully on screen.
   player.x = Math.max(player.radius, Math.min(WIDTH - player.radius, player.x));
+
+  // Visual only: a soft exhaust trail streaming from the engine.
+  if (Math.random() < 0.75) {
+    state.particles.push({
+      x: player.x + (Math.random() - 0.5) * 6,
+      y: player.y + 14,
+      vx: (Math.random() - 0.5) * 14,
+      vy: 70 + Math.random() * 50,
+      life: 0.28 + Math.random() * 0.18,
+      maxLife: 0.46,
+      radius: 1 + Math.random() * 1.6,
+      color: '#6ec6ff',
+    });
+  }
 
   player.fireTimer -= dt;
   player.invulnerableTimer = Math.max(0, player.invulnerableTimer - dt);
@@ -459,13 +491,31 @@ function update(dt, elapsed) {
  * 6. Rendering
  * ------------------------------------------------------------------------ */
 
+function drawBackground() {
+  ctx.fillStyle = SKY_GRADIENT;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  // Two faint nebula glows for depth (cached radial gradients).
+  ctx.fillStyle = NEBULA_A;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  ctx.fillStyle = NEBULA_B;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+}
+
 function drawStarfield() {
   ctx.fillStyle = '#ffffff';
   for (const star of state.stars) {
-    ctx.globalAlpha = star.alpha;
+    // Twinkle: alpha breathes on each star's own phase; bigger stars
+    // (the near, fast layer) twinkle less and read as parallax foreground.
+    const twinkle = 0.72 + 0.28 * Math.sin(elapsedTime * star.twinkleSpeed + star.twinklePhase);
+    ctx.globalAlpha = star.alpha * twinkle;
     ctx.beginPath();
     ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
     ctx.fill();
+    if (star.radius > 1) { // sparkle cross on the brightest stars
+      ctx.globalAlpha = star.alpha * twinkle * 0.5;
+      ctx.fillRect(star.x - 3.5, star.y - 0.5, 7, 1);
+      ctx.fillRect(star.x - 0.5, star.y - 3.5, 1, 7);
+    }
   }
   ctx.globalAlpha = 1;
 }
@@ -478,30 +528,64 @@ function drawPlayer() {
     return;
   }
 
-  // Engine flame.
-  ctx.fillStyle = COLORS.shipAccent;
+  // Engine flame (glowing, flickering).
+  ctx.save();
+  ctx.shadowColor = '#ff9a3d';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = '#ff9a3d';
   ctx.beginPath();
   ctx.moveTo(x - 5, y + 10);
-  ctx.lineTo(x, y + 20 + Math.random() * 6);
+  ctx.lineTo(x, y + 21 + Math.random() * 7);
   ctx.lineTo(x + 5, y + 10);
   ctx.closePath();
   ctx.fill();
+  ctx.fillStyle = COLORS.shipAccent;
+  ctx.beginPath();
+  ctx.moveTo(x - 2.5, y + 10);
+  ctx.lineTo(x, y + 16 + Math.random() * 4);
+  ctx.lineTo(x + 2.5, y + 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 
-  // Hull: a simple upward arrow shape.
+  // Hull: a sleek dart with swept wings, soft glow, and a shaded belly.
+  ctx.save();
+  ctx.shadowColor = COLORS.ship;
+  ctx.shadowBlur = 10;
   ctx.fillStyle = COLORS.ship;
   ctx.beginPath();
-  ctx.moveTo(x, y - 16);
-  ctx.lineTo(x + 12, y + 10);
+  ctx.moveTo(x, y - 17);
+  ctx.quadraticCurveTo(x + 4, y - 6, x + 13, y + 9);
+  ctx.quadraticCurveTo(x + 6, y + 8, x + 3, y + 5);
+  ctx.lineTo(x - 3, y + 5);
+  ctx.quadraticCurveTo(x - 6, y + 8, x - 13, y + 9);
+  ctx.quadraticCurveTo(x - 4, y - 6, x, y - 17);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  // Wing accents.
+  ctx.fillStyle = '#3f8fd2';
+  ctx.beginPath();
+  ctx.moveTo(x + 12, y + 8);
+  ctx.lineTo(x + 5, y + 2);
   ctx.lineTo(x + 4, y + 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x - 12, y + 8);
+  ctx.lineTo(x - 5, y + 2);
   ctx.lineTo(x - 4, y + 6);
-  ctx.lineTo(x - 12, y + 10);
   ctx.closePath();
   ctx.fill();
 
-  // Cockpit.
+  // Cockpit with a bright glint.
   ctx.fillStyle = COLORS.shipAccent;
   ctx.beginPath();
   ctx.arc(x, y - 4, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.beginPath();
+  ctx.arc(x - 1, y - 5.5, 1.2, 0, Math.PI * 2);
   ctx.fill();
 
   // Brief hit flash when damage is taken.
@@ -527,10 +611,27 @@ function drawPopups() {
 }
 
 function drawBullets() {
+  // Glowing energy bolts: a bright capsule with a white-hot core.
+  ctx.save();
+  ctx.shadowColor = COLORS.bullet;
+  ctx.shadowBlur = 8;
   ctx.fillStyle = COLORS.bullet;
   for (const bullet of state.bullets) {
     ctx.beginPath();
     ctx.arc(bullet.x, bullet.y, bullet.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(bullet.x - bullet.radius, bullet.y + 2);
+    ctx.lineTo(bullet.x, bullet.y - bullet.radius - 5);
+    ctx.lineTo(bullet.x + bullet.radius, bullet.y + 2);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.fillStyle = '#ffffff';
+  for (const bullet of state.bullets) {
+    ctx.beginPath();
+    ctx.arc(bullet.x, bullet.y, 1.4, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -551,15 +652,28 @@ function drawEnemies() {
     }
     ctx.closePath();
     ctx.fill();
+    // Shaded underside for a little volume.
+    ctx.fillStyle = 'rgba(120, 20, 30, 0.35)';
+    ctx.beginPath();
+    ctx.arc(enemy.x, enemy.y + 4, enemy.radius * 0.72, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.fill();
 
+    // Pulsing glowing core.
+    ctx.save();
+    ctx.shadowColor = '#ff5252';
+    ctx.shadowBlur = 10;
     ctx.fillStyle = COLORS.enemyCore;
     ctx.beginPath();
     ctx.arc(enemy.x, enemy.y, 4, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 }
 
 function drawParticles() {
+  ctx.save();
+  ctx.shadowColor = COLORS.particle;
+  ctx.shadowBlur = 6;
   for (const particle of state.particles) {
     ctx.globalAlpha = Math.max(0, particle.life / particle.maxLife);
     ctx.fillStyle = particle.color;
@@ -567,6 +681,7 @@ function drawParticles() {
     ctx.arc(particle.x, particle.y, particle.radius, 0, Math.PI * 2);
     ctx.fill();
   }
+  ctx.restore();
   ctx.globalAlpha = 1;
 }
 
@@ -613,6 +728,7 @@ function drawCenteredText(lines, startY, lineHeight) {
 function draw() {
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
+  drawBackground();
   drawStarfield();
   drawBullets();
   drawEnemies();

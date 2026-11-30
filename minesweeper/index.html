@@ -8,7 +8,10 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     font-family: "Segoe UI", system-ui, sans-serif;
-    background: #0b0e1a;
+    background:
+      radial-gradient(900px 500px at 50% -10%, rgba(63, 81, 181, 0.35), transparent 60%),
+      radial-gradient(700px 400px at 85% 110%, rgba(255, 213, 79, 0.08), transparent 60%),
+      linear-gradient(160deg, #111736 0%, #0b0e1a 55%, #070912 100%);
     color: #e8eaf6;
     min-height: 100vh;
     display: flex;
@@ -43,7 +46,7 @@
   .hud .counter { color: #9fc3ff; font-variant-numeric: tabular-nums; }
   .hud .status { min-width: 170px; text-align: center; font-weight: 600; }
   #restart {
-    background: #ffd54f;
+    background: linear-gradient(180deg, #ffe082, #ffd54f 55%, #f9a825);
     color: #141414;
     border: none;
     border-radius: 8px;
@@ -51,54 +54,95 @@
     font-size: 0.95rem;
     font-weight: 700;
     cursor: pointer;
+    box-shadow: 0 3px 10px rgba(255, 213, 79, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+    transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
   }
-  #restart:hover { background: #ffca28; }
+  #restart:hover { filter: brightness(1.06); transform: translateY(-1px); box-shadow: 0 5px 14px rgba(255, 213, 79, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.6); }
+  #restart:active { transform: translateY(0); }
   #board {
     display: grid;
     grid-template-columns: repeat(9, 38px);
     gap: 3px;
-    background: #151a30;
-    border: 1px solid #262e52;
-    border-radius: 10px;
+    background: linear-gradient(145deg, #1b2247, #12172e 60%, #0d1126);
+    border: 1px solid #39406e;
+    border-radius: 14px;
     padding: 10px;
     user-select: none;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.07);
   }
   .cell {
     width: 38px;
     height: 38px;
-    border: 1px solid #3a467a;
-    border-radius: 5px;
-    background: #1d2444;
+    border: 1px solid #46538c;
+    border-radius: 7px;
+    /* Unrevealed: raised, bevelled tile with a top highlight. */
+    background: linear-gradient(145deg, #33407a 0%, #232c58 55%, #1a2145 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -2px 0 rgba(0, 0, 0, 0.35), 0 2px 4px rgba(0, 0, 0, 0.35);
     color: #e8eaf6;
     font-family: inherit;
     font-size: 1rem;
-    font-weight: 700;
+    font-weight: 800;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 0;
+    transition: transform 0.1s ease, background 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
   }
-  .cell:hover:not(.revealed) { background: #262e52; }
+  .cell:hover:not(.revealed) {
+    background: linear-gradient(145deg, #42529a 0%, #2c3870 55%, #212a55 100%);
+    transform: translateY(-2px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 -2px 0 rgba(0, 0, 0, 0.35), 0 5px 10px rgba(0, 0, 0, 0.45);
+    filter: brightness(1.12);
+  }
+  .cell:active:not(.revealed) { transform: translateY(0); }
   .cell.revealed {
-    background: #0e1230;
+    /* Revealed: sunken, flat well. */
+    background: linear-gradient(180deg, #0c1029, #10142f);
     border-color: #232a4d;
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.55);
     cursor: default;
+    text-shadow: 0 0 8px currentColor;
   }
-  .cell.mine { background: #5c1a1a; }
-  .cell.exploded { background: #b71c1c; }
-  .cell.flagged { color: #ffd54f; }
+  .cell.revealed.empty {
+    background: radial-gradient(circle at 50% 40%, #131839, #0b0f27);
+  }
+  .cell.mine {
+    background: linear-gradient(145deg, #7a2323, #4d1212);
+    border-color: #a04040;
+    font-size: 1.15rem;
+    filter: drop-shadow(0 0 5px rgba(0, 0, 0, 0.6));
+  }
+  .cell.exploded {
+    background: radial-gradient(circle at 50% 45%, #ff7043, #d32f2f 55%, #8e1414);
+    border-color: #ff8a65;
+    box-shadow: 0 0 16px rgba(244, 67, 54, 0.8), inset 0 0 8px rgba(255, 255, 255, 0.35);
+    animation: boom 0.45s ease;
+  }
+  @keyframes boom {
+    0% { transform: scale(1.35); } 100% { transform: scale(1); }
+  }
+  .cell.flagged {
+    color: #ffd54f;
+    background: linear-gradient(145deg, #4a3f16, #332b12 60%, #241d0c);
+    border-color: #8d7434;
+    font-size: 1.1rem;
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
+    text-shadow: 0 0 8px rgba(255, 213, 79, 0.55);
+  }
   .cell {
     touch-action: none;
     -webkit-touch-callout: none;
   }
   .cell.holding {
-    background: #3a467a;
+    background: linear-gradient(145deg, #4a5aa8, #35437e);
     border-color: #ffd54f;
+    box-shadow: 0 0 10px rgba(255, 213, 79, 0.55);
   }
-  .n1 { color: #64b5f6; } .n2 { color: #81c784; } .n3 { color: #e57373; }
-  .n4 { color: #ba68c8; } .n5 { color: #ffb74d; } .n6 { color: #4db6ac; }
-  .n7 { color: #f06292; } .n8 { color: #90a4ae; }
+  /* Richer, glowing number palette (one hue per count, as before). */
+  .n1 { color: #7cc4ff; } .n2 { color: #95e39a; } .n3 { color: #ff8a80; }
+  .n4 { color: #d18cff; } .n5 { color: #ffcf7d; } .n6 { color: #6fe3d4; }
+  .n7 { color: #ff8ac2; } .n8 { color: #b0c4d6; }
   .help {
     margin-top: 18px;
     color: #9fa8c9;
@@ -107,6 +151,8 @@
     line-height: 1.5;
   }
 </style>
+  <link rel="stylesheet" href="../shared/arcade.css">
+  <link rel="icon" href="../shared/favicon.svg" type="image/svg+xml">
 </head>
 <body>
   <a class="back" href="../">← Back to 1915 Arcade</a>
@@ -130,5 +176,6 @@
   </p>
 
   <script src="game.js"></script>
+  <script src="../shared/arcade.js" defer></script>
 </body>
 </html>

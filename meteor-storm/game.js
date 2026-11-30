@@ -51,6 +51,16 @@ const METEOR_SIZES = {
   small:  { radius: 14, score: 100, splitsInto: null },
 };
 
+// Cached background gradient (created once, reused every frame).
+const SKY_GRADIENT = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+SKY_GRADIENT.addColorStop(0, '#05060f');
+SKY_GRADIENT.addColorStop(0.6, '#0d1330');
+SKY_GRADIENT.addColorStop(1, '#1a1038');
+
+// Visual-only clock (seconds), advanced in the main loop for twinkles
+// and pulses. It never feeds any gameplay logic.
+let visualTime = 0;
+
 const COLORS = {
   ship: '#ffd54f',
   shipFlame: '#ff9a3d',
@@ -220,6 +230,8 @@ function createStarfield(count) {
       speed: 6 + Math.random() * 20,
       radius: Math.random() < 0.85 ? 1 : 2,
       alpha: 0.25 + Math.random() * 0.65,
+      twinklePhase: Math.random() * Math.PI * 2,
+      twinkleSpeed: 1.2 + Math.random() * 2.6,
     });
   }
   return stars;
@@ -374,6 +386,20 @@ function updateShip(dt) {
   if (ship.thrusting) {
     ship.vx += Math.cos(ship.angle) * THRUST_ACCEL * dt;
     ship.vy += Math.sin(ship.angle) * THRUST_ACCEL * dt;
+    // Visual only: exhaust sparks streaming out behind the ship.
+    if (Math.random() < 0.8) {
+      const backX = ship.x - Math.cos(ship.angle) * (ship.radius + 4);
+      const backY = ship.y - Math.sin(ship.angle) * (ship.radius + 4);
+      state.particles.push({
+        x: backX, y: backY,
+        vx: -Math.cos(ship.angle) * 90 + (Math.random() - 0.5) * 30,
+        vy: -Math.sin(ship.angle) * 90 + (Math.random() - 0.5) * 30,
+        life: 0.22 + Math.random() * 0.16,
+        maxLife: 0.38,
+        radius: 1 + Math.random() * 1.5,
+        color: '#ffb74d',
+      });
+    }
   }
 
   // Inertia with gentle damping, so the ship drifts but settles.
@@ -556,13 +582,24 @@ function update(dt) {
  * 6. Rendering
  * ------------------------------------------------------------------------ */
 
+function drawBackground() {
+  ctx.fillStyle = SKY_GRADIENT;
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+}
+
 function drawStarfield() {
   ctx.fillStyle = '#ffffff';
   for (const star of state.stars) {
-    ctx.globalAlpha = star.alpha;
+    const twinkle = 0.7 + 0.3 * Math.sin(visualTime * star.twinkleSpeed + star.twinklePhase);
+    ctx.globalAlpha = star.alpha * twinkle;
     ctx.beginPath();
     ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
     ctx.fill();
+    if (star.radius > 1) { // sparkle cross on the brightest stars
+      ctx.globalAlpha = star.alpha * twinkle * 0.45;
+      ctx.fillRect(star.x - 3.5, star.y - 0.5, 7, 1);
+      ctx.fillRect(star.x - 0.5, star.y - 3.5, 1, 7);
+    }
   }
   ctx.globalAlpha = 1;
 }
@@ -580,35 +617,70 @@ function drawShip() {
   ctx.translate(ship.x, ship.y);
   ctx.rotate(ship.angle);
 
-  // Engine flame while thrusting.
+  // Engine flame while thrusting (glowing, two-tone).
   if (ship.thrusting) {
+    ctx.save();
+    ctx.shadowColor = COLORS.shipFlame;
+    ctx.shadowBlur = 14;
     ctx.fillStyle = COLORS.shipFlame;
     ctx.beginPath();
     ctx.moveTo(-ship.radius + 2, -5);
-    ctx.lineTo(-ship.radius - 8 - Math.random() * 6, 0);
+    ctx.lineTo(-ship.radius - 9 - Math.random() * 7, 0);
     ctx.lineTo(-ship.radius + 2, 5);
     ctx.closePath();
     ctx.fill();
+    ctx.fillStyle = '#ffe9a3';
+    ctx.beginPath();
+    ctx.moveTo(-ship.radius + 2, -2.5);
+    ctx.lineTo(-ship.radius - 5 - Math.random() * 4, 0);
+    ctx.lineTo(-ship.radius + 2, 2.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   }
 
-  // Hull: a simple gold triangle, nose on +x (the facing direction).
+  // Hull: a sleek gold dart with curved wings, nose on +x (facing).
+  ctx.save();
+  ctx.shadowColor = COLORS.ship;
+  ctx.shadowBlur = 8;
   ctx.fillStyle = COLORS.ship;
   ctx.beginPath();
-  ctx.moveTo(ship.radius + 4, 0);
-  ctx.lineTo(-ship.radius, -ship.radius + 2);
-  ctx.lineTo(-ship.radius + 4, 0);
-  ctx.lineTo(-ship.radius, ship.radius - 2);
+  ctx.moveTo(ship.radius + 5, 0);
+  ctx.quadraticCurveTo(ship.radius - 2, -5, -ship.radius, -ship.radius + 1);
+  ctx.quadraticCurveTo(-ship.radius + 3, -2, -ship.radius + 3, 0);
+  ctx.quadraticCurveTo(-ship.radius + 3, 2, -ship.radius, ship.radius - 1);
+  ctx.quadraticCurveTo(ship.radius - 2, 5, ship.radius + 5, 0);
   ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  // Cockpit glint.
+  ctx.fillStyle = '#7fd4ff';
+  ctx.beginPath();
+  ctx.arc(3, 0, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.beginPath();
+  ctx.arc(2.2, -0.8, 1, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();
 }
 
 function drawBullets() {
+  ctx.save();
+  ctx.shadowColor = COLORS.bullet;
+  ctx.shadowBlur = 8;
   ctx.fillStyle = COLORS.bullet;
   for (const bullet of state.bullets) {
     ctx.beginPath();
     ctx.arc(bullet.x, bullet.y, bullet.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.fillStyle = '#ffffff';
+  for (const bullet of state.bullets) {
+    ctx.beginPath();
+    ctx.arc(bullet.x, bullet.y, 1.3, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -620,7 +692,7 @@ function drawMeteors() {
     ctx.translate(meteor.x, meteor.y);
     ctx.rotate(meteor.angle);
     ctx.strokeStyle = COLORS.meteor;
-    ctx.fillStyle = 'rgba(141, 151, 181, 0.18)';
+    ctx.fillStyle = 'rgba(141, 151, 181, 0.30)';
     ctx.beginPath();
     const count = meteor.vertices.length;
     for (let i = 0; i < count; i++) {
@@ -634,11 +706,30 @@ function drawMeteors() {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    // Craters and a lit rim, placed from the rock's own vertex factors
+    // so each meteor keeps its markings as it spins.
+    ctx.fillStyle = 'rgba(70, 78, 105, 0.55)';
+    for (let c = 0; c < 3; c++) {
+      const ca = meteor.vertices[c] * Math.PI * 2 + c * 2.1;
+      const cd = meteor.radius * (0.22 + meteor.vertices[c + 3] * 0.18);
+      const cr = meteor.radius * (0.13 + meteor.vertices[c + 6] * 0.07);
+      ctx.beginPath();
+      ctx.arc(Math.cos(ca) * cd, Math.sin(ca) * cd, cr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(230, 238, 255, 0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, meteor.radius * 0.92, Math.PI * 1.05, Math.PI * 1.55);
+    ctx.stroke();
     ctx.restore();
   }
 }
 
 function drawParticles() {
+  ctx.save();
+  ctx.shadowColor = COLORS.particle;
+  ctx.shadowBlur = 6;
   for (const particle of state.particles) {
     ctx.globalAlpha = Math.max(0, particle.life / particle.maxLife);
     ctx.fillStyle = particle.color;
@@ -646,6 +737,7 @@ function drawParticles() {
     ctx.arc(particle.x, particle.y, particle.radius, 0, Math.PI * 2);
     ctx.fill();
   }
+  ctx.restore();
   ctx.globalAlpha = 1;
 }
 
@@ -662,6 +754,7 @@ function drawCenteredText(lines, startY, lineHeight) {
 function draw() {
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
+  drawBackground();
   drawStarfield();
   drawBullets();
   drawMeteors();
@@ -699,6 +792,7 @@ let lastTimestamp = 0;
 function frame(timestamp) {
   const dt = Math.min((timestamp - lastTimestamp) / 1000, 0.05);
   lastTimestamp = timestamp;
+  visualTime += dt;
 
   update(dt);
   draw();

@@ -122,7 +122,8 @@ function renderWord(w) {
 function spawnWord() {
   var text = WORDS[Math.floor(Math.random() * WORDS.length)];
   var el = document.createElement("div");
-  el.className = "word";
+  // Visual only: pill tint tier by word length (short / mid / long).
+  el.className = "word " + (text.length <= 4 ? "tier-short" : text.length <= 6 ? "tier-mid" : "tier-long");
   playEl.appendChild(el);
   var w = { el: el, text: text, typed: 0, x: 8, y: -34, speed: 0 };
   var d = difficulty();

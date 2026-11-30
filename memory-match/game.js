@@ -142,6 +142,7 @@ function buildBoard() {
     front.className = "card-face card-front";
     front.textContent = symbol.glyph;
     front.style.color = symbol.color;
+    front.style.setProperty("--symbol-color", symbol.color); // visual only: front-face glow
     front.setAttribute("aria-hidden", "true");
 
     inner.appendChild(back);
